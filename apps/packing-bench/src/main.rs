@@ -99,6 +99,29 @@ const SETS: &[Set] = &[
         kind: Kind::Sheet { rotate: true, stages: Some(3), first: FirstCuts::AcrossWidth, costed: false },
         source: Source::Listed("rectangle/data_bin_packing_3nhr.csv"),
     },
+    // Many copies per kind, three stages, the first stage's cuts either way (A) or across the
+    // length (V); the best known values are for homogeneous stacks (PackingSolver's 3HAO and
+    // 3HVO), so a plan may beat them.
+    Set {
+        name: "sheet-3h-cintra",
+        kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::Any, costed: false },
+        source: Source::Listed("rectangle/data_bin_packing_3hao_cintra2008.csv"),
+    },
+    Set {
+        name: "sheet-3h-imahori",
+        kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::Any, costed: false },
+        source: Source::Listed("rectangle/data_bin_packing_3hao_imahori2005.csv"),
+    },
+    Set {
+        name: "sheet-3h-alvarez",
+        kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::AcrossLength, costed: false },
+        source: Source::Listed("rectangle/data_bin_packing_3hvo_alvarez2002.csv"),
+    },
+    Set {
+        name: "sheet-3h-others",
+        kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::AcrossLength, costed: false },
+        source: Source::Listed("rectangle/data_bin_packing_3hvo_others.csv"),
+    },
 ];
 
 /// What the options change: how many instances per set, the solvers' settings.

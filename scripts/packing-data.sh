@@ -9,7 +9,9 @@
 #   rectangle/        sheets: Berkey and Wang, Martello and Vigo, with the best known values
 #                     of guillotine bin packing, turned (UR, 3NHR) or not (UO, 3NHO), in
 #                     unlimited stages (U) or three (3N); Cintra et al.'s, several formats
-#                     at a cost in two stages, with the best known costs (2NHO, 2NHR)
+#                     at a cost in two stages, with the best known costs (2NHO, 2NHR);
+#                     and with many copies per kind, in three homogeneous stages (3HAO,
+#                     3HVO: Cintra et al., Alvarez-Valdés et al., Imahori et al., others)
 #
 # Both come from PackingSolver (github.com/fontanf/packingsolver), pinned to one commit and one
 # archive. The instances are not in Skraft's repository: they are the literature's, gathered by
@@ -35,6 +37,14 @@ git -C "$work/repo" sparse-checkout set --no-cone \
   /data/rectangle/cintra2008/ \
   /data/rectangle/data_variable_sized_bin_packing_2nho_cintra2008.csv \
   /data/rectangle/data_variable_sized_bin_packing_2nhr_cintra2008.csv \
+  /data/rectangle/cintra2008_1bintype/ /data/rectangle/alvarez2002/ \
+  /data/rectangle/imahori2005/ /data/rectangle/cung2000/ /data/rectangle/fayard1998/ \
+  /data/rectangle/hifi1997a/ /data/rectangle/oliveira1990/ /data/rectangle/tschoke1995/ \
+  /data/rectangle/wang1983/ \
+  /data/rectangle/data_bin_packing_3hao_cintra2008.csv \
+  /data/rectangle/data_bin_packing_3hao_imahori2005.csv \
+  /data/rectangle/data_bin_packing_3hvo_alvarez2002.csv \
+  /data/rectangle/data_bin_packing_3hvo_others.csv \
   /data/onedimensional/data_gschwind2016.csv
 git -C "$work/repo" fetch -q --depth 1 --filter=blob:none origin "$commit"
 git -C "$work/repo" checkout -q FETCH_HEAD
