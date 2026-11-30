@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/sheet.rs]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/sheet.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
 ---
 
 # Cutting plans
@@ -8,7 +8,7 @@ code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/s
 How lengths are laid on bars and parts on sheets, and how far the plans are from the best
 known ones. The solvers are written for Skraft and measured against the literature.
 Decision record: [Cutting plans: our own solver](../decisions/0062-cutting-plans-our-own-solver-measured-against-packingsolver.md).
-Nothing in the app calls them yet: so far there are the solvers and their checker.
+Nothing in the app calls them yet: so far there are the solvers, their checker and the bench.
 
 ## The crate
 
@@ -61,5 +61,33 @@ turned a quarter turn only when `rotate` allows it, which is how the grain is re
 as its copies, every piece within its bar or sheet, never turned against the grain, with at least
 a kerf between pieces. On sheets, the pieces must also come apart by guillotine cuts. Any cut
 found is as good as any other: the pieces on either side of a cut of a guillotine set are
-guillotine sets themselves. The tests run the solvers on random instances and check every plan.
+guillotine sets themselves. The tests run the solvers on random instances and check every plan,
+and every plan the bench makes is checked too.
 
+## Bench
+
+`apps/packing-bench` (`skraft-packing-bench`) runs the solvers on the literature's instances
+and says, set by set, how far their plans are from the reference.
+
+```sh
+scripts/packing-data.sh                      # once: the instances, in target/packing-data
+cargo build --workspace
+target/debug/skraft-packing-bench            # every set; or some: sheet-ur linear-scholl-1
+```
+
+- **The data** come from PackingSolver: its `data/` folder pinned to one commit (Berkey and
+  Wang, Martello and Vigo, with the best known values for guillotine bin packing, oriented and
+  turned) and its one-dimensional archive, whose SHA-256 is checked (Falkenauer, Scholl,
+  Schwerin, Wäscher, Gschwind). They are not stored in Skraft's repository.
+- **The reference** of an instance is its best known value when the literature gives one: the
+  sheet sets and Gschwind's. Otherwise it is the solver's lower bound, and the gap is then an
+  upper estimate of the true one. **Why** best known values rather than PackingSolver's
+  results: on these sets they are at least as good as PackingSolver's, and they cost no C++
+  build. PackingSolver itself will serve as the reference for real cut lists, which have no
+  known best.
+- **Per set, the bench prints** the number of instances, how many reach the reference, how many
+  miss it by one bin and by two or more, the bins in excess (in all, and as a share of the
+  reference's), and the mean and maximum time. It also writes one row per instance to
+  `target/packing-bench/results.csv`. A plan that is not valid fails the run.
+- `skraft-packing` is built at `opt-level = 3` in the dev profile as well, so the bench's times
+  mean something without a release build.
