@@ -1,0 +1,65 @@
+---
+status: under way
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/sheet.rs]
+---
+
+# Cutting plans
+
+How lengths are laid on bars and parts on sheets, and how far the plans are from the best
+known ones. The solvers are written for Skraft and measured against the literature.
+Decision record: [Cutting plans: our own solver](../decisions/0062-cutting-plans-our-own-solver-measured-against-packingsolver.md).
+Nothing in the app calls them yet: so far there are the solvers and their checker.
+
+## The crate
+
+`crates/packing` (`skraft-packing`): no document, no GPU, no clock, no dependency. It builds for
+the web target as it is. The model will build an instance from the cut list, and the solver
+never reads the document.
+
+- **Lengths are integers** (`Length = i64`), in the caller's unit (a tenth of a millimetre for
+  the app). The solvers compare and add lengths and never divide them, so a plan is exact.
+- **Each problem has an instance, a plan, a lower bound, a checker and a solver.**
+  `validate` refuses an instance that has no plan: a size that is not positive, or an item
+  that fits no bar or sheet (`PackingError`).
+- **One stock size per instance, as many copies as needed.** Each instance has a kerf.
+
+### Lengths
+
+`linear`: `LinearInstance` (the bar's length, the kerf, the items with their copies) and
+`LinearPlan` (each bar's pieces with their offsets).
+
+- **The kerf by transformation**: each piece takes its length plus the kerf, and the bar its
+  length plus the kerf, since its last piece needs no cut after it.
+- **Solvers**: first fit decreasing and best fit decreasing (`fit_decreasing`). `solve` keeps
+  the one that uses fewer bars.
+- **Lower bound**: the better of the continuous bound L1 and Martello and Toth's L2. L2 counts
+  the pieces too long to share a bar, then fills what they leave.
+
+### Sheets
+
+`sheet`: `SheetInstance` (the sheet's length along `x`, its width along `y`, the kerf, the items)
+and `SheetPlan` (each sheet's placements: an item, its corner, turned or not). An item may be
+turned a quarter turn only when `rotate` allows it, which is how the grain is respected.
+
+- **Guillotine plans**: each cut runs straight across the piece it splits, as a panel saw does,
+  with no limit on the number of stages.
+- **The greedy** (`greedy`) is Jylänki's « guillotine » heuristic with a global best fit. The
+  pieces are placed one by one, largest first by an `Order`. Each goes into the free rectangle,
+  on any open sheet, that a `Choice` prefers (least area left, or the shorter or longer leftover
+  side), and a new sheet is opened when none has room. The rest of that rectangle is cut in two
+  as a `Split` chooses, the kerf taken. Each free rectangle is cut across its whole length or
+  width, so the plan is a guillotine one by construction.
+- **`solve`** runs the greedy with every combination of the 6 orders, 3 choices and 6 splits
+  (108 runs). It keeps the plan with the fewest sheets, then, on a tie, the one that uses the
+  least of its last sheet, which leaves the largest offcut.
+- **Lower bound**: the better of the area bound (sizes grown by the kerf) and the count of
+  pieces too large, both ways and in any allowed orientation, to share a sheet with each other.
+
+### The checker
+
+`linear::check` and `sheet::check` accept a plan only if it cuts each item exactly as many times
+as its copies, every piece within its bar or sheet, never turned against the grain, with at least
+a kerf between pieces. On sheets, the pieces must also come apart by guillotine cuts. Any cut
+found is as good as any other: the pieces on either side of a cut of a guillotine set are
+guillotine sets themselves. The tests run the solvers on random instances and check every plan.
+

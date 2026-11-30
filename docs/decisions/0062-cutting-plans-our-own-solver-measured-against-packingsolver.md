@@ -1,7 +1,7 @@
 # Cutting plans: our own solver in Rust, measured against PackingSolver
 
-- Status: proposed (2026-11-30; nothing built — step 1 decides whether the rest is)
-- Design: none yet; the cut list starts from the [Parts list](../ui/parts-list.md)
+- Status: proposed (2026-11-30; step 1 started: solvers, checker, bench — it decides whether the rest is)
+- Design: [Cutting plans](../model/packing.md)
 
 ## Context
 
