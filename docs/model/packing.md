@@ -141,8 +141,12 @@ which is how the grain is respected.
      is only as deep as its deepest stack. The strips are chosen two ways, the more valuable
      pattern kept: one at a time, the one giving the most value per depth; or at once, by a
      knapsack over the best strip of each depth, then laid the densest first, each filled again
-     from the pieces still left, the room left filled one at a time. The pattern of the stock giving the most value for its cost (a free one
-     first) is used as many times as the demand and the stock allow. The values are corrected
+     from the pieces still left, the room left filled one at a time. The pattern of the stock
+     giving the most value for its cost (a free one first) is used as many times as the demand
+     and the stock allow. In unlimited stages, that pattern's wastes — under a stack's piles,
+     beside a piece narrower than its stack, past a strip's stacks, past the strips — are each
+     filled again by strips either way, their own wastes in turn, two levels deep (only the
+     pattern chosen: filling every candidate took the budget the passes need). The values are corrected
      as for bars, a sheet's cost charged to its pieces by area raised to the power. A pass that
      cannot beat the best plan is given up (`fractional`). Settings: `svc_passes` (50),
      `svc_budget` (20 million knapsack nodes).

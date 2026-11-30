@@ -7,7 +7,8 @@
 //! one piece in two stages), a piece narrower than its stack freed from its waste by a recut. Each strip is filled by a bounded knapsack of stacks; the strips
 //! are chosen one at a time, the one giving the most value per depth, or at once by a knapsack
 //! over the depths, whichever pattern is worth more. A pattern is used as many times as the
-//! demand and the stock allow; the values are corrected from pass to pass as for bars.
+//! demand and the stock allow, its wastes filled again in unlimited stages; the values are
+//! corrected from pass to pass as for bars.
 
 use super::{Content, Cut, FirstCuts, Sheet, SheetInstance, SheetPlan, SheetSettings};
 use crate::rng::Rng;
@@ -62,6 +63,11 @@ struct Stack {
     /// Along the strip.
     width: Length,
     piles: Vec<Pile>,
+    /// What fills the waste past its piles, in unlimited stages.
+    under: Option<Box<Layout>>,
+    /// What fills the waste beside each piece narrower than the stack, in their order, in
+    /// unlimited stages.
+    beside: Vec<Option<Box<Layout>>>,
 }
 
 #[derive(Clone)]
@@ -76,15 +82,24 @@ struct Strip {
     /// Across the strip.
     depth: Length,
     stacks: Vec<Stack>,
+    /// What fills the waste past its stacks, in unlimited stages.
+    tail: Option<Box<Layout>>,
+}
+
+/// Strips across a rectangle.
+#[derive(Clone)]
+struct Layout {
+    /// The strips lie one past the other along `y` (cut across the width), else along `x`.
+    along_y: bool,
+    strips: Vec<Strip>,
+    /// What fills the waste past its strips, in unlimited stages.
+    rest: Option<Box<Layout>>,
 }
 
 #[derive(Clone)]
 struct Pattern {
     stock: usize,
-    /// The strips lie one past the other along `y` (the first cuts across the width), else
-    /// along `x`.
-    along_y: bool,
-    strips: Vec<Strip>,
+    layout: Layout,
     /// Pieces of each kind.
     counts: Vec<u64>,
 }
@@ -144,7 +159,8 @@ pub(super) fn sequential_value_correction(
                     chosen = Some((key, pattern));
                 }
             }
-            let Some((_, pattern)) = chosen else { break };
+            let Some((_, mut pattern)) = chosen else { break };
+            refill(instance, &kinds, &values, &mut pattern, &left_demand, &mut spent);
             let t = pattern.stock;
             let times = (0..kinds.len())
                 .filter(|&j| pattern.counts[j] > 0)
@@ -248,7 +264,7 @@ impl Frame<'_> {
                         let count = if self.piles { ((h + kerf) / (c + kerf)) as u64 } else { 1 }.min(left[j]);
                         (
                             count as f64 * self.values[j] / (a + kerf) as f64,
-                            Stack { width: a, piles: vec![Pile { kind: j, turned: o, count }] },
+                            Stack { width: a, piles: vec![Pile { kind: j, turned: o, count }], under: None, beside: Vec::new() },
                         )
                     })
                 })
@@ -300,7 +316,7 @@ impl Frame<'_> {
             .unwrap_or(h);
         let taken: Vec<u64> = left.iter().zip(&rest).map(|(&l, &r)| l - r).collect();
         let value = taken.iter().zip(self.values).map(|(&n, &v)| n as f64 * v).sum();
-        Some((Strip { depth: deep, stacks: chosen }, taken, value))
+        Some((Strip { depth: deep, stacks: chosen, tail: None }, taken, value))
     }
 
     /// A one-kind stack topped up, in the depth its pile leaves, with the most valuable mix of
@@ -418,12 +434,122 @@ fn pattern_way(
             } else {
                 frame.fill(&mut strips, &mut left, &mut room, spent);
             }
-            (!strips.is_empty()).then(|| {
-                let counts = demand.iter().zip(&left).map(|(&d, &l)| d - l).collect();
-                Pattern { stock: t, along_y, strips, counts }
-            })
+            if strips.is_empty() {
+                return None;
+            }
+            let layout = Layout { along_y, strips, rest: None };
+            let counts = demand.iter().zip(&left).map(|(&d, &l)| d - l).collect();
+            Some(Pattern { stock: t, layout, counts })
         })
         .max_by(|a, b| value(a).total_cmp(&value(b)))
+}
+
+/// In unlimited stages, the wastes of the pattern chosen filled again from the pieces `demand`
+/// leaves (only the chosen one: filling every candidate would take most of the budget).
+fn refill(instance: &SheetInstance, kinds: &[Kind], values: &[f64], pattern: &mut Pattern, demand: &[u64], spent: &mut u64) {
+    if instance.stages.is_some() {
+        return;
+    }
+    let inner = instance.inner(pattern.stock);
+    let mut left: Vec<u64> = demand.iter().zip(&pattern.counts).map(|(&d, &n)| d - n).collect();
+    let before = left.clone();
+    Filler { kinds, values, kerf: instance.kerf }.refill(&mut pattern.layout, (inner.l, inner.w), &mut left, REFILLS, spent);
+    for (n, (b, l)) in pattern.counts.iter_mut().zip(before.iter().zip(&left)) {
+        *n += b - l;
+    }
+}
+
+/// How deep the wastes are filled again within one another.
+const REFILLS: u32 = 2;
+
+/// Fills a pattern's wastes again, in unlimited stages: each a rectangle of its own, laid in
+/// strips either way.
+struct Filler<'a> {
+    kinds: &'a [Kind],
+    values: &'a [f64],
+    kerf: Length,
+}
+
+impl Filler<'_> {
+    /// The most valuable strips across a rectangle of `size` (along `x`, along `y`) from the
+    /// pieces `left`, either way, their wastes filled again `levels - 1` deep; `None` if no piece
+    /// fits.
+    fn layout(&self, size: (Length, Length), left: &mut [u64], levels: u32, spent: &mut u64) -> Option<Box<Layout>> {
+        let fits = (0..self.kinds.len()).any(|j| {
+            left[j] > 0
+                && self.kinds[j].orientations().any(|o| {
+                    let (l, w) = self.kinds[j].size(o);
+                    l <= size.0 && w <= size.1
+                })
+        });
+        if !fits {
+            return None;
+        }
+        let value = |taken: &[u64]| taken.iter().zip(self.values).map(|(&n, &v)| n as f64 * v).sum::<f64>();
+        let mut best: Option<(f64, Layout, Vec<u64>)> = None;
+        for along_y in [true, false] {
+            let (length, depth) = if along_y { size } else { (size.1, size.0) };
+            let frame = Frame { kinds: self.kinds, values: self.values, along_y, length, kerf: self.kerf, piles: true };
+            let mut rest = left.to_vec();
+            let mut room = depth + self.kerf;
+            let mut strips = Vec::new();
+            frame.fill(&mut strips, &mut rest, &mut room, spent);
+            if strips.is_empty() {
+                continue;
+            }
+            let mut layout = Layout { along_y, strips, rest: None };
+            if levels > 1 {
+                self.refill(&mut layout, size, &mut rest, levels - 1, spent);
+            }
+            let taken: Vec<u64> = left.iter().zip(&rest).map(|(&l, &r)| l - r).collect();
+            let v = value(&taken);
+            if best.as_ref().is_none_or(|b| v > b.0) {
+                best = Some((v, layout, rest));
+            }
+        }
+        let (_, layout, rest) = best?;
+        left.copy_from_slice(&rest);
+        Some(Box::new(layout))
+    }
+
+    /// Fills the wastes of `layout`, across a rectangle of `size`: under each stack's piles, past
+    /// each strip's stacks, past the strips.
+    fn refill(&self, layout: &mut Layout, size: (Length, Length), left: &mut [u64], levels: u32, spent: &mut u64) {
+        let kerf = self.kerf;
+        let along_y = layout.along_y;
+        let (length, depth) = if along_y { size } else { (size.1, size.0) };
+        // A rectangle's size from the strips' frame (along, across) to the sheet's.
+        let sheet = |a: Length, c: Length| if along_y { (a, c) } else { (c, a) };
+        let mut b = 0;
+        for strip in &mut layout.strips {
+            let mut a = 0;
+            for stack in &mut strip.stacks {
+                let used: Length =
+                    stack.piles.iter().map(|p| p.count as Length * (in_strip(&self.kinds[p.kind], p.turned, along_y).1 + kerf)).sum();
+                if used < strip.depth {
+                    stack.under = self.layout(sheet(stack.width, strip.depth - used), left, levels, spent);
+                }
+                let mut beside = Vec::new();
+                for pile in &stack.piles {
+                    let (la, lc) = in_strip(&self.kinds[pile.kind], pile.turned, along_y);
+                    for _ in 0..pile.count {
+                        if la + kerf < stack.width {
+                            beside.push(self.layout(sheet(stack.width - la - kerf, lc), left, levels, spent));
+                        }
+                    }
+                }
+                stack.beside = beside;
+                a += stack.width + kerf;
+            }
+            if a < length {
+                strip.tail = self.layout(sheet(length - a, strip.depth), left, levels, spent);
+            }
+            b += strip.depth + kerf;
+        }
+        if b < depth {
+            layout.rest = self.layout(sheet(length, depth - b), left, levels, spent);
+        }
+    }
 }
 
 /// The sheets of the patterns used, each kind's pieces handed out item by item.
@@ -432,7 +558,8 @@ fn materialise(instance: &SheetInstance, kinds: &[Kind], uses: &[(Pattern, u64)]
     let mut sheets = Vec::new();
     for (pattern, times) in uses {
         for _ in 0..*times {
-            let cut = build(instance, kinds, pattern, &mut |kind| {
+            let inner = instance.inner(pattern.stock);
+            let cut = build(kinds, instance.kerf, &pattern.layout, (inner.x, inner.y), (inner.l, inner.w), &mut |kind| {
                 let item = kinds[kind].items[next[kind]];
                 next[kind] += 1;
                 item
@@ -443,19 +570,30 @@ fn materialise(instance: &SheetInstance, kinds: &[Kind], uses: &[(Pattern, u64)]
     SheetPlan { sheets }
 }
 
-/// A pattern's cut tree: strips, stacks, pieces, an offcut past each series of cuts.
-fn build(instance: &SheetInstance, kinds: &[Kind], pattern: &Pattern, item: &mut impl FnMut(usize) -> usize) -> Cut {
-    let inner = instance.inner(pattern.stock);
-    let kerf = instance.kerf;
-    let along_y = pattern.along_y;
-    let (length, depth) = if along_y { (inner.l, inner.w) } else { (inner.w, inner.l) };
-    // A rectangle from the strip's frame (along, across) to the sheet's.
+/// A layout's cut tree across the rectangle at `origin` of `size`: strips, stacks, pieces, an
+/// offcut past each series of cuts, unless a layout fills it.
+fn build(
+    kinds: &[Kind],
+    kerf: Length,
+    layout: &Layout,
+    origin: (Length, Length),
+    size: (Length, Length),
+    item: &mut dyn FnMut(usize) -> usize,
+) -> Cut {
+    let along_y = layout.along_y;
+    let (length, depth) = if along_y { size } else { (size.1, size.0) };
+    // A rectangle's origin and size from the strips' frame (along, across) to the sheet's.
+    let at = |a: Length, b: Length| if along_y { (origin.0 + a, origin.1 + b) } else { (origin.0 + b, origin.1 + a) };
+    let sized = |da: Length, db: Length| if along_y { (da, db) } else { (db, da) };
     let rect = |a: Length, b: Length, da: Length, db: Length, content: Content| {
-        if along_y {
-            Cut { x: inner.x + a, y: inner.y + b, length: da, width: db, content }
-        } else {
-            Cut { x: inner.x + b, y: inner.y + a, length: db, width: da, content }
-        }
+        let ((x, y), (l, w)) = (at(a, b), sized(da, db));
+        Cut { x, y, length: l, width: w, content }
+    };
+    // A waste, or the layout filling it.
+    let waste = |a: Length, b: Length, da: Length, db: Length, fill: &Option<Box<Layout>>, item: &mut dyn FnMut(usize) -> usize| match fill
+    {
+        Some(fill) => build(kinds, kerf, fill, at(a, b), sized(da, db), item),
+        None => rect(a, b, da, db, Content::Offcut),
     };
     // Parts one past the other along the strips' direction are split along `x` when the strips
     // lie along `y`.
@@ -463,7 +601,7 @@ fn build(instance: &SheetInstance, kinds: &[Kind], pattern: &Pattern, item: &mut
     let across_strip = !along_y;
     let mut strips = Vec::new();
     let mut b = 0;
-    for strip in &pattern.strips {
+    for strip in &layout.strips {
         let mut stacks = Vec::new();
         let mut a = 0;
         for stack in &strip.stacks {
@@ -479,6 +617,7 @@ fn build(instance: &SheetInstance, kinds: &[Kind], pattern: &Pattern, item: &mut
                 _ => {
                     let mut parts = Vec::new();
                     let mut c = b;
+                    let mut beside = stack.beside.iter();
                     for pile in &stack.piles {
                         let (la, lc) = in_strip(&kinds[pile.kind], pile.turned, along_y);
                         for _ in 0..pile.count {
@@ -487,7 +626,8 @@ fn build(instance: &SheetInstance, kinds: &[Kind], pattern: &Pattern, item: &mut
                             parts.push(if la < pa {
                                 let mut recut = vec![piece];
                                 if la + kerf < pa {
-                                    recut.push(rect(a + la + kerf, c, pa - la - kerf, lc, Content::Offcut));
+                                    let fill = beside.next().unwrap_or(&None);
+                                    recut.push(waste(a + la + kerf, c, pa - la - kerf, lc, fill, item));
                                 }
                                 rect(a, c, pa, lc, Content::Split { along_x: along_strip, parts: recut })
                             } else {
@@ -497,7 +637,7 @@ fn build(instance: &SheetInstance, kinds: &[Kind], pattern: &Pattern, item: &mut
                         }
                     }
                     if c < b + strip.depth {
-                        parts.push(rect(a, c, pa, b + strip.depth - c, Content::Offcut));
+                        parts.push(waste(a, c, pa, b + strip.depth - c, &stack.under, item));
                     }
                     Content::Split { along_x: across_strip, parts }
                 }
@@ -506,13 +646,13 @@ fn build(instance: &SheetInstance, kinds: &[Kind], pattern: &Pattern, item: &mut
             a += pa + kerf;
         }
         if a < length {
-            stacks.push(rect(a, b, length - a, strip.depth, Content::Offcut));
+            stacks.push(waste(a, b, length - a, strip.depth, &strip.tail, item));
         }
         strips.push(rect(0, b, length, strip.depth, Content::Split { along_x: along_strip, parts: stacks }));
         b += strip.depth + kerf;
     }
     if b < depth {
-        strips.push(rect(0, b, length, depth - b, Content::Offcut));
+        strips.push(waste(0, b, length, depth - b, &layout.rest, item));
     }
     rect(0, 0, length, depth, Content::Split { along_x: across_strip, parts: strips })
 }
@@ -541,8 +681,34 @@ mod tests {
         let mut spent = 0;
         let pattern = pattern(&instance, 0, &kinds, &values, &[1, 1, 1], &mut spent).expect("a pattern");
         assert_eq!(pattern.counts, vec![1, 1, 1]);
-        assert_eq!(pattern.strips.len(), 1);
-        assert_eq!(pattern.strips[0].stacks.len(), 2);
+        assert_eq!(pattern.layout.strips.len(), 1);
+        assert_eq!(pattern.layout.strips[0].stacks.len(), 2);
+        let plan = materialise(&instance, &kinds, &[(pattern, 1)]);
+        assert_eq!(check(&instance, &plan), Ok(()));
+    }
+
+    #[test]
+    fn a_waste_is_filled_again_in_unlimited_stages() {
+        // A 9 × 7 sheet filled exactly, the strips along the length: a 3 × 7 piece takes the whole
+        // depth, so one strip; beside it a 6 × 4 piece leaves a 6 × 3 waste, which two 3 × 3
+        // pieces fill side by side. A pile takes only one of them.
+        let instance = SheetInstance {
+            stock: vec![SheetStock::format(9, 7)],
+            kerf: 0,
+            trim: 0,
+            stages: None,
+            first_cuts: FirstCuts::AcrossWidth,
+            keep: None,
+            items: [(6, 4, 1), (3, 7, 1), (3, 3, 2)]
+                .map(|(length, width, copies)| SheetItem { length, width, copies, rotate: false })
+                .to_vec(),
+        };
+        let kinds = kinds(&instance);
+        let values: Vec<f64> = kinds.iter().map(Kind::area).collect();
+        let mut spent = 0;
+        let mut pattern = pattern(&instance, 0, &kinds, &values, &[1, 1, 2], &mut spent).expect("a pattern");
+        refill(&instance, &kinds, &values, &mut pattern, &[1, 1, 2], &mut spent);
+        assert_eq!(pattern.counts, vec![1, 1, 2]);
         let plan = materialise(&instance, &kinds, &[(pattern, 1)]);
         assert_eq!(check(&instance, &plan), Ok(()));
     }
