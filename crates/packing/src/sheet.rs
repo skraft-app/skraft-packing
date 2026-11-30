@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn random_instances_give_valid_plans_above_the_bound() {
-        let mut rng = crate::tests::Rng(11);
+        let mut rng = crate::rng::Rng(11);
         for _ in 0..100 {
             let (length, width) = (rng.range(50, 300), rng.range(50, 300));
             let kerf = rng.range(0, 4);

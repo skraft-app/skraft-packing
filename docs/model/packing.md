@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/sheet.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
 ---
 
 # Cutting plans
@@ -30,8 +30,30 @@ never reads the document.
 
 - **The kerf by transformation**: each piece takes its length plus the kerf, and the bar its
   length plus the kerf, since its last piece needs no cut after it.
-- **Solvers**: first fit decreasing and best fit decreasing (`fit_decreasing`). `solve` keeps
-  the one that uses fewer bars.
+- **Groups**: the searches see pieces of one length as one group, its demand their copies
+  (`linear/group.rs`). The plan hands each group's pieces out item by item.
+- **`solve`** chains three solvers, and stops as soon as a plan reaches the lower bound:
+  1. **First fit and best fit decreasing** (`fit_decreasing`): the one that uses fewer bars.
+  2. **Sequential value correction** (Belov and Scheithauer, `linear/svc.rs`). Each pass fills
+     the bars one pattern at a time. A pattern is the most valuable that the pieces left allow
+     (a bounded knapsack, by depth-first search with the fractional bound), used as many times
+     as the demand allows. A piece's value starts at its length. Each pattern then charges its
+     bar, waste included, to its pieces in proportion to their length raised to a power drawn
+     between 1 and 1.15. The pieces that leave waste wherever they go get dearer, so later
+     passes place them first, while there is still something to combine them with. A pass
+     that cannot beat the best plan so far is given up.
+  3. **Exchanges emptying bars** (after Levine and Ducatelle, `linear/local.rs`), on every
+     pass's plan, then on the best. The pieces of the 1 to 3 least filled bars are set free.
+     Each other bar then trades up to two of its pieces for up to two free ones, as long as it
+     ends fuller. Up to 200 times per descent, it may also stay as full and take in a free
+     piece longer than any it gives out, which leaves shorter free pieces, easier to place.
+     When the free pieces fit on fewer bars than were emptied, the plan has lost a bar.
+- **The searches count their work rather than time it** (`LinearSettings`): passes, nodes per
+  pattern, nodes in all, and the exchanges' work. With no clock and a fixed seed, a run always
+  gives the same plan.
+- **Known weakness**: pieces that fill bars exactly in threes (Falkenauer's triplets) end one
+  bar above the optimum. The exchanges only fill a bar more or keep its fill, while emptying
+  one needs several trades together.
 - **Lower bound**: the better of the continuous bound L1 and Martello and Toth's L2. L2 counts
   the pieces too long to share a bar, then fills what they leave.
 
@@ -89,5 +111,7 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   miss it by one bin and by two or more, the bins in excess (in all, and as a share of the
   reference's), and the mean and maximum time. It also writes one row per instance to
   `target/packing-bench/results.csv`. A plan that is not valid fails the run.
+- **Options**: `--first <n>` runs only the first `n` instances of each set. `--passes`,
+  `--pattern-nodes`, `--budget` and `--local-budget` set the bars' searches.
 - `skraft-packing` is built at `opt-level = 3` in the dev profile as well, so the bench's times
   mean something without a release build.

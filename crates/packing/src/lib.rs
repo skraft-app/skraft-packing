@@ -32,18 +32,28 @@ pub enum PackingError {
     UnknownItem(usize),
 }
 
-#[cfg(test)]
-mod tests {
-    /// A small reproducible generator for the tests (xorshift64).
+/// A small reproducible generator (xorshift64): the solvers' randomness comes from a seed, so
+/// a run gives the same plan every time.
+pub(crate) mod rng {
     pub(crate) struct Rng(pub u64);
 
     impl Rng {
-        /// A number in `lo..=hi`.
-        pub fn range(&mut self, lo: i64, hi: i64) -> i64 {
+        fn next(&mut self) -> u64 {
             self.0 ^= self.0 << 13;
             self.0 ^= self.0 >> 7;
             self.0 ^= self.0 << 17;
-            lo + (self.0 % (hi - lo + 1) as u64) as i64
+            self.0
+        }
+
+        /// A number in `lo..=hi`.
+        #[cfg(test)]
+        pub fn range(&mut self, lo: i64, hi: i64) -> i64 {
+            lo + (self.next() % (hi - lo + 1) as u64) as i64
+        }
+
+        /// A number in `[0, 1)`.
+        pub fn unit(&mut self) -> f64 {
+            (self.next() >> 11) as f64 / (1u64 << 53) as f64
         }
     }
 }

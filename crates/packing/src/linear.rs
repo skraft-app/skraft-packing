@@ -5,6 +5,10 @@
 //! kerf, and the bar its length plus the kerf (its last piece needs no cut after it). The
 //! solvers and the bound work on these effective lengths.
 
+mod group;
+mod local;
+mod svc;
+
 use crate::{Length, PackingError};
 
 /// Pieces to cut from bars, as many bars as needed.
@@ -140,12 +144,52 @@ pub fn fit_decreasing(instance: &LinearInstance, fit: Fit) -> Result<LinearPlan,
     Ok(plan)
 }
 
-/// The best plan of the solvers for now: first fit and best fit decreasing, the one with fewer
-/// bars (first fit on a tie).
+/// How long the bars' searches go on. Their work is counted, not timed: no clock, and a run
+/// gives the same plan every time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LinearSettings {
+    /// Passes of the value correction, each a whole plan.
+    pub passes: u32,
+    /// Nodes the search for one pattern may visit before it keeps the best found.
+    pub pattern_nodes: u32,
+    /// Nodes all the pattern searches may visit: no pass starts beyond.
+    pub budget: u64,
+    /// Work the exchanges emptying bars may do.
+    pub local_budget: u64,
+    pub seed: u64,
+}
+
+impl Default for LinearSettings {
+    fn default() -> Self {
+        LinearSettings { passes: 200, pattern_nodes: 20_000, budget: 20_000_000, local_budget: 20_000_000, seed: 0x5eed }
+    }
+}
+
+/// The best plan of the solvers: first fit and best fit decreasing, then, while above the lower
+/// bound, the sequential value correction and exchanges emptying bars.
 pub fn solve(instance: &LinearInstance) -> Result<LinearPlan, PackingError> {
+    solve_with(instance, &LinearSettings::default())
+}
+
+/// `solve` with its settings.
+pub fn solve_with(instance: &LinearInstance, settings: &LinearSettings) -> Result<LinearPlan, PackingError> {
     let first = fit_decreasing(instance, Fit::First)?;
     let best = fit_decreasing(instance, Fit::Best)?;
-    Ok(if best.bars.len() < first.bars.len() { best } else { first })
+    let greedy = if best.bars.len() < first.bars.len() { best } else { first };
+    let bound = lower_bound(instance);
+    if greedy.bars.len() as u64 <= bound {
+        return Ok(greedy);
+    }
+    let groups = group::groups(instance);
+    let mut bars = match svc::sequential_value_correction(instance, &groups, settings, bound, greedy.bars.len() as u64).0 {
+        Some(bars) => bars,
+        None => group::to_bars(instance, &groups, &greedy),
+    };
+    if bars.len() as u64 > bound {
+        let lengths: Vec<Length> = groups.iter().map(|g| g.length).collect();
+        local::eliminate(&mut bars, &lengths, instance.bar + instance.kerf, bound, settings.local_budget);
+    }
+    Ok(group::to_plan(instance, &groups, &bars))
 }
 
 /// Checks `plan` cuts exactly the instance's pieces from its bars, the kerf between them.
@@ -227,7 +271,7 @@ mod tests {
 
     #[test]
     fn random_instances_give_valid_plans_above_the_bound() {
-        let mut rng = crate::tests::Rng(7);
+        let mut rng = crate::rng::Rng(7);
         for _ in 0..200 {
             let bar = rng.range(50, 1000);
             let kerf = rng.range(0, 5);

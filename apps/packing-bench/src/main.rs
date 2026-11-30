@@ -8,7 +8,9 @@
 //! ```
 //!
 //! Options: `--data <dir>` (default `target/packing-data`), `--out <file.csv>` (default
-//! `target/packing-bench/results.csv`, one row per instance).
+//! `target/packing-bench/results.csv`, one row per instance), `--first <n>` (the first `n`
+//! instances of each set); the bars' searches: `--passes`, `--pattern-nodes`, `--budget`,
+//! `--local-budget` (`LinearSettings`).
 //!
 //! Each plan is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
@@ -20,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use skraft_packing::linear::{self, LinearInstance, LinearItem};
+use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings};
 use skraft_packing::sheet::{self, SheetInstance, SheetItem};
 
 /// A set of instances: a folder of PackingSolver's data, or a list of them with their best
@@ -61,6 +63,17 @@ const SETS: &[Set] = &[
     Set { name: "sheet-ur", kind: Kind::Sheet { rotate: true }, source: Source::Listed("rectangle/data_bin_packing_ur.csv") },
 ];
 
+/// What the options change: how many instances per set, the solvers' settings.
+struct Options {
+    first: usize,
+    linear: LinearSettings,
+}
+
+/// An option's number; a missing or unreadable one panics, as befits a developer tool.
+fn number<T: std::str::FromStr>(arg: Option<String>) -> T {
+    arg.and_then(|a| a.parse().ok()).expect("a number after the option")
+}
+
 /// One instance's result.
 struct Run {
     instance: String,
@@ -81,13 +94,22 @@ fn main() -> ExitCode {
     let mut data = PathBuf::from("target/packing-data");
     let mut out = PathBuf::from("target/packing-bench/results.csv");
     let mut wanted: Vec<String> = Vec::new();
+    let mut options = Options { first: usize::MAX, linear: LinearSettings::default() };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--data" => data = args.next().map(PathBuf::from).unwrap_or(data),
             "--out" => out = args.next().map(PathBuf::from).unwrap_or(out),
+            "--first" => options.first = number(args.next()),
+            "--passes" => options.linear.passes = number(args.next()),
+            "--pattern-nodes" => options.linear.pattern_nodes = number(args.next()),
+            "--budget" => options.linear.budget = number(args.next()),
+            "--local-budget" => options.linear.local_budget = number(args.next()),
             "-h" | "--help" => {
-                eprintln!("usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [set…]");
+                eprintln!(
+                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] \
+                     [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [set…]"
+                );
                 eprintln!("sets: {}", SETS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
                 return ExitCode::SUCCESS;
             }
@@ -109,7 +131,7 @@ fn main() -> ExitCode {
         "set", "n", "ref", "=ref", "+1", "+2…", "extra", "extra %", "mean ms", "max ms"
     );
     for set in SETS.iter().filter(|s| wanted.is_empty() || wanted.iter().any(|w| w == s.name)) {
-        let runs = match run_set(&data, set) {
+        let runs = match run_set(&data, set, &options) {
             Ok(runs) => runs,
             Err(error) => {
                 eprintln!("{}: {error}", set.name);
@@ -156,7 +178,7 @@ fn print_summary(name: &str, runs: &[Run]) {
     );
 }
 
-fn run_set(data: &Path, set: &Set) -> Result<Vec<Run>, String> {
+fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String> {
     let instances: Vec<(String, PathBuf, Option<u64>)> = match set.source {
         Source::Folder(folder) => {
             let dir = data.join(folder);
@@ -182,7 +204,7 @@ fn run_set(data: &Path, set: &Set) -> Result<Vec<Run>, String> {
         }
     };
     let mut runs = Vec::with_capacity(instances.len());
-    for (instance, base, best_known) in instances {
+    for (instance, base, best_known) in instances.into_iter().take(options.first) {
         let items = read_csv(&with_suffix(&base, "_items.csv"))?;
         let bins = read_csv(&with_suffix(&base, "_bins.csv"))?;
         let bin = bins.first().ok_or_else(|| format!("{instance}: no bin"))?;
@@ -197,7 +219,7 @@ fn run_set(data: &Path, set: &Set) -> Result<Vec<Run>, String> {
                         .collect::<Result<_, String>>()?,
                 };
                 let start = Instant::now();
-                let plan = linear::solve(&inst).map_err(|e| format!("{instance}: {e:?}"))?;
+                let plan = linear::solve_with(&inst, &options.linear).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
                 linear::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
                 Run { instance, best_known, bound: linear::lower_bound(&inst), ours: plan.bars.len() as u64, millis }
