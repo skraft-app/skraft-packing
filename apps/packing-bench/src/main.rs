@@ -38,11 +38,13 @@ struct Set {
 enum Kind {
     Linear,
     /// Guillotine sheets, the parts turned or not, in so many stages (`None`: no limit) the
-    /// first one way.
+    /// first one way; `costed`: from every bin type the instance lists, at its cost, the plan's
+    /// cost measured rather than its sheets.
     Sheet {
         rotate: bool,
         stages: Option<u32>,
         first: FirstCuts,
+        costed: bool,
     },
 }
 
@@ -65,24 +67,36 @@ const SETS: &[Set] = &[
     Set { name: "linear-gschwind", kind: Kind::Linear, source: Source::Listed("onedimensional/data_gschwind2016.csv") },
     Set {
         name: "sheet-uo",
-        kind: Kind::Sheet { rotate: false, stages: None, first: FirstCuts::Any },
+        kind: Kind::Sheet { rotate: false, stages: None, first: FirstCuts::Any, costed: false },
         source: Source::Listed("rectangle/data_bin_packing_uo.csv"),
     },
     Set {
         name: "sheet-ur",
-        kind: Kind::Sheet { rotate: true, stages: None, first: FirstCuts::Any },
+        kind: Kind::Sheet { rotate: true, stages: None, first: FirstCuts::Any, costed: false },
         source: Source::Listed("rectangle/data_bin_packing_ur.csv"),
     },
     // Three stages, a recut allowed, the first stage's cuts across the width (PackingSolver's
     // 3NHO and 3NHR).
     Set {
         name: "sheet-3nho",
-        kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::AcrossWidth },
+        kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::AcrossWidth, costed: false },
         source: Source::Listed("rectangle/data_bin_packing_3nho.csv"),
+    },
+    // Several formats at a cost, two stages, a recut allowed, the first stage's cuts across the
+    // width (Cintra et al.'s gcut instances; PackingSolver's 2NHO and 2NHR variable-sized sets).
+    Set {
+        name: "sheet-cintra-2nho",
+        kind: Kind::Sheet { rotate: false, stages: Some(2), first: FirstCuts::AcrossWidth, costed: true },
+        source: Source::Listed("rectangle/data_variable_sized_bin_packing_2nho_cintra2008.csv"),
+    },
+    Set {
+        name: "sheet-cintra-2nhr",
+        kind: Kind::Sheet { rotate: true, stages: Some(2), first: FirstCuts::AcrossWidth, costed: true },
+        source: Source::Listed("rectangle/data_variable_sized_bin_packing_2nhr_cintra2008.csv"),
     },
     Set {
         name: "sheet-3nhr",
-        kind: Kind::Sheet { rotate: true, stages: Some(3), first: FirstCuts::AcrossWidth },
+        kind: Kind::Sheet { rotate: true, stages: Some(3), first: FirstCuts::AcrossWidth, costed: false },
         source: Source::Listed("rectangle/data_bin_packing_3nhr.csv"),
     },
 ];
@@ -107,6 +121,8 @@ struct Run {
     bound: u64,
     ours: u64,
     millis: f64,
+    /// Whether `ours`, `bound` and the reference are costs rather than counts of bins.
+    costed: bool,
 }
 
 impl Run {
@@ -193,8 +209,10 @@ fn print_summary(name: &str, runs: &[Run]) {
     };
     let gap = |r: &Run| r.ours.saturating_sub(r.reference());
     let equal = runs.iter().filter(|r| gap(r) == 0).count();
-    let one = runs.iter().filter(|r| gap(r) == 1).count();
-    let more = runs.iter().filter(|r| gap(r) >= 2).count();
+    // Bins one or more above: meaningless for costs.
+    let costed = runs.iter().any(|r| r.costed);
+    let count = |test: &dyn Fn(u64) -> bool| if costed { "-".to_owned() } else { runs.iter().filter(|r| test(gap(r))).count().to_string() };
+    let (one, more) = (count(&|g| g == 1), count(&|g| g >= 2));
     let extra: u64 = runs.iter().map(gap).sum();
     let total: u64 = runs.iter().map(Run::reference).sum();
     // How many references the bound reaches: those plans are proven optimal.
@@ -226,7 +244,8 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                 .into_iter()
                 .map(|row| {
                     let instance = row.get("Path").cloned().unwrap_or_default();
-                    let best = row.get("Best known solution value").and_then(|v| v.parse().ok());
+                    // A cost may be given with decimals: the reference is the next integer.
+                    let best = row.get("Best known solution value").and_then(|v| v.parse::<f64>().ok()).map(|v| v.ceil() as u64);
                     (instance.clone(), dir.join(&instance), best)
                 })
                 .collect()
@@ -253,11 +272,23 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                 let plan = linear::solve_with(&inst, &options.linear).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
                 linear::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
-                Run { instance, best_known, bound: linear::lower_bound(&inst), ours: plan.bars.len() as u64, millis }
+                Run { instance, best_known, bound: linear::lower_bound(&inst), ours: plan.bars.len() as u64, millis, costed: false }
             }
-            Kind::Sheet { rotate, stages, first } => {
+            Kind::Sheet { rotate, stages, first, costed } => {
+                let stock = if costed {
+                    bins.iter()
+                        .map(|row| {
+                            Ok(SheetStock {
+                                cost: Some(field(row, "COST", &instance)?),
+                                ..SheetStock::format(field(row, "WIDTH", &instance)?, field(row, "HEIGHT", &instance)?)
+                            })
+                        })
+                        .collect::<Result<_, String>>()?
+                } else {
+                    vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)]
+                };
                 let inst = SheetInstance {
-                    stock: vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)],
+                    stock,
                     kerf: 0,
                     trim: 0,
                     stages,
@@ -279,7 +310,11 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                 let plan = sheet::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
                 sheet::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
-                Run { instance, best_known, bound: sheet::lower_bound(&inst), ours: plan.sheets.len() as u64, millis }
+                if costed {
+                    Run { instance, best_known, bound: sheet::cost_bound(&inst) as u64, ours: inst.cost(&plan) as u64, millis, costed }
+                } else {
+                    Run { instance, best_known, bound: sheet::lower_bound(&inst), ours: plan.sheets.len() as u64, millis, costed }
+                }
             }
         };
         if run.ours < run.bound || run.best_known.is_some_and(|best| run.bound > best) {

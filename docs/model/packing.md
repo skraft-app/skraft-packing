@@ -185,7 +185,8 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
 - **The data** come from PackingSolver: its `data/` folder pinned to one commit (Berkey and
   Wang, Martello and Vigo, with the best known values for guillotine bin packing, oriented and
   turned, in unlimited stages or in three with a recut, the first stage across the width:
-  PackingSolver's UO, UR, 3NHO and 3NHR) and its one-dimensional archive, whose SHA-256 is checked (Falkenauer, Scholl,
+  PackingSolver's UO, UR, 3NHO and 3NHR; and Cintra et al.'s gcut instances, several formats at
+  a cost in two stages, with their best known costs: 2NHO and 2NHR) and its one-dimensional archive, whose SHA-256 is checked (Falkenauer, Scholl,
   Schwerin, Wäscher, Gschwind). They are not stored in Skraft's repository.
 - **The reference** of an instance is its best known value when the literature gives one: the
   sheet sets and Gschwind's. Otherwise it is the solver's lower bound, and the gap is then an
@@ -193,6 +194,9 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   results: on these sets they are at least as good as PackingSolver's, and they cost no C++
   build. PackingSolver itself will serve as the reference for real cut lists, which have no
   known best.
+- **Costed sets** (`sheet-cintra-*`): the plan's cost is measured against the best known cost
+  and the cost bound, rather than its sheets; `=ref` then counts the plans at or under the
+  reference, and the « +1 » and « +2… » columns do not apply.
 - **Per set, the bench prints** the number of instances, how many reach the reference, how many
   miss it by one bin and by two or more, the bins in excess (in all, and as a share of the
   reference's), how many references the lower bound reaches (`lb=ref`: there, a plan at the
