@@ -7,6 +7,7 @@
 
 mod bound;
 mod ruin;
+mod svc;
 
 use crate::{Cost, Length, PackingError};
 
@@ -763,29 +764,43 @@ pub struct SheetSettings {
     /// Attempts in a row without progress — neither a sheet fewer nor the least filled sheet
     /// emptier — after which the search stops.
     pub stall: u32,
+    /// Passes of the value correction over sheets, each a whole plan.
+    pub svc_passes: u32,
+    /// Nodes its knapsacks may visit, all passes together.
+    pub svc_budget: u64,
     pub seed: u64,
 }
 
 impl Default for SheetSettings {
     fn default() -> Self {
-        SheetSettings { budget: 5_000_000, stall: 10_000, seed: 0x5eed }
+        SheetSettings { budget: 5_000_000, stall: 10_000, svc_passes: 50, svc_budget: 20_000_000, seed: 0x5eed }
     }
 }
 
-/// The cheapest plan of the solvers: the greedy over every order, choice and split, then, while
-/// above the cost bound, ruin and recreate.
+/// The best plan of the solvers: the greedy over every order, choice and split; then, while
+/// above the cost bound, the value correction over sheets when the copies count, and ruin and
+/// recreate from the best so far.
 pub fn solve(instance: &SheetInstance) -> Result<SheetPlan, PackingError> {
     solve_with(instance, &SheetSettings::default())
 }
 
 /// `solve` with its settings.
 pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<SheetPlan, PackingError> {
-    let greedy = best_greedy(instance)?;
+    let mut best = best_greedy(instance)?;
     let bound = cost_bound(instance);
-    if instance.cost(&greedy) <= bound && instance.keep.is_none() {
-        return Ok(greedy);
+    let done = |plan: &SheetPlan| instance.cost(plan) <= bound && instance.keep.is_none();
+    if done(&best) {
+        return Ok(best);
     }
-    Ok(ruin::ruin_and_recreate(instance, greedy, settings, bound))
+    if svc::worth_it(instance)
+        && let Some(plan) = svc::sequential_value_correction(instance, settings, bound, &best)
+    {
+        best = plan;
+        if done(&best) {
+            return Ok(best);
+        }
+    }
+    Ok(ruin::ruin_and_recreate(instance, best, settings, bound))
 }
 
 /// The least any plan costs: with one format alone, its cost times the fewest sheets; else the
@@ -797,14 +812,21 @@ pub fn cost_bound(instance: &SheetInstance) -> Cost {
         return only.cost() * lower_bound(instance) as Cost;
     }
     let k = instance.kerf as i128;
+    let area: i128 = instance.items.iter().map(|i| (i.length as i128 + k) * (i.width as i128 + k) * i128::from(i.copies)).sum();
+    fractional(instance, area, &instance.copies())
+}
+
+/// The least that `area` more (sizes grown by the kerf) could cost, cut from the copies `left`,
+/// pieces split at will: the cheapest stock per area first.
+fn fractional(instance: &SheetInstance, mut area: i128, left: &[Option<u64>]) -> Cost {
+    let k = instance.kerf as i128;
     let capacity = |t: usize| (instance.inner(t).l as i128 + k) * (instance.inner(t).w as i128 + k);
-    let mut area: i128 = instance.items.iter().map(|i| (i.length as i128 + k) * (i.width as i128 + k) * i128::from(i.copies)).sum();
     let mut cost = 0i128;
     for t in instance.opening_order() {
         if area <= 0 {
             break;
         }
-        let room = match instance.stock[t].copies {
+        let room = match left[t] {
             Some(n) => (i128::from(n) * capacity(t)).min(area),
             None => area,
         };
@@ -942,7 +964,7 @@ mod tests {
     }
 
     /// Short searches, for the many random instances.
-    const QUICK: SheetSettings = SheetSettings { budget: 50_000, stall: 200, seed: 1 };
+    const QUICK: SheetSettings = SheetSettings { budget: 50_000, stall: 200, svc_passes: 5, svc_budget: 200_000, seed: 1 };
 
     /// A plan of these trees, each a sheet of the first stock.
     fn plan(cuts: Vec<Cut>) -> SheetPlan {

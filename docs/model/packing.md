@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
 ---
 
 # Cutting plans
@@ -122,11 +122,26 @@ which is how the grain is respected.
   a free rectangle is a leaf, and laying a piece in it splits it twice, first the strip holding
   the piece, then the piece off the strip. A rest split again the same way joins the series of
   cuts of the split before it.
-- **`solve`** chains two solvers, and stops as soon as a plan reaches the lower bound:
+- **`solve`** chains its solvers, and stops as soon as a plan reaches the cost bound (with
+  nothing to keep):
   1. **The best greedy** (`best_greedy`): the greedy with every combination of the 6 orders,
      3 choices and 6 splits (108 runs), each downsized. It keeps the cheapest plan, then the one
      keeping most, then the one that uses the least of its last sheet.
-  2. **Ruin and recreate** (after Schrimpf et al. and Christiaens and Vanden Berghe,
+  2. **Sequential value correction over sheets** (`sheet/svc.rs`), when the copies count: at
+     least two pieces per kind on average (a kind: pieces of one size and grain). It is the
+     bars' method with sheet patterns, for cut lists of few kinds and many pieces, where
+     hundreds of sheets repeat a few layouts. A pattern is one sheet cut into strips across it
+     (stage 1), then each strip into stacks (stage 2). From three stages, a stack is a pile of
+     pieces of one kind (stage 3); in two, it holds one piece, freed from its waste by a recut.
+     The first stage's cuts run the way `first_cuts` sets, or both are tried. Strips are chosen
+     one at a time: the one giving the most value per depth, each filled by the bounded
+     knapsack of stacks (`knapsack`, shared with the bars). A strip is only as deep as its
+     deepest stack. The pattern of the stock giving the most value for its cost (a free one
+     first) is used as many times as the demand and the stock allow. The values are corrected
+     as for bars, a sheet's cost charged to its pieces by area raised to the power. A pass that
+     cannot beat the best plan is given up (`fractional`). Settings: `svc_passes` (50),
+     `svc_budget` (20 million knapsack nodes).
+  3. **Ruin and recreate** (after Schrimpf et al. and Christiaens and Vanden Berghe,
      `sheet/ruin.rs`). Each sheet keeps its pieces, and the greedy says whether it takes one
      more: it lays out its pieces and the new one under its 2 orders, 3 choices and 4 splits in
      turn, until one fits them all. Each attempt empties the least filled sheet and takes up to

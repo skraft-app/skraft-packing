@@ -138,74 +138,10 @@ fn expand(uses: &[Use]) -> Bars {
         .collect()
 }
 
-/// The most valuable pattern of the pieces left: a bounded knapsack, by depth-first search with
-/// the fractional bound, the groups by value per length.
+/// The most valuable pattern of the pieces left: a bounded knapsack (`knapsack`), the groups by
+/// value per length.
 fn pattern(groups: &[Group], values: &[f64], demand: &[u64], capacity: Length, nodes: u32) -> (Vec<(usize, u64)>, u32) {
-    let mut order: Vec<usize> = (0..groups.len()).filter(|&g| demand[g] > 0).collect();
-    order.sort_by(|&a, &b| {
-        let ra = values[a] / groups[a].length as f64;
-        let rb = values[b] / groups[b].length as f64;
-        rb.total_cmp(&ra).then(groups[b].length.cmp(&groups[a].length))
-    });
-    let mut search = Knapsack {
-        lengths: order.iter().map(|&g| groups[g].length).collect(),
-        values: order.iter().map(|&g| values[g]).collect(),
-        most: order.iter().map(|&g| demand[g]).collect(),
-        current: vec![0; order.len()],
-        best: vec![0; order.len()],
-        best_value: 0.0,
-        nodes: 0,
-        limit: nodes,
-    };
-    search.dfs(0, capacity, 0.0);
-    let counts = order.iter().zip(&search.best).filter(|&(_, &n)| n > 0).map(|(&g, &n)| (g, n)).collect();
-    (counts, search.nodes)
-}
-
-struct Knapsack {
-    lengths: Vec<Length>,
-    values: Vec<f64>,
-    most: Vec<u64>,
-    current: Vec<u64>,
-    best: Vec<u64>,
-    best_value: f64,
-    nodes: u32,
-    limit: u32,
-}
-
-impl Knapsack {
-    fn dfs(&mut self, i: usize, room: Length, value: f64) {
-        self.nodes += 1;
-        if value > self.best_value {
-            self.best_value = value;
-            self.best.copy_from_slice(&self.current);
-        }
-        if i == self.lengths.len() || self.nodes > self.limit || value + self.bound(i, room) <= self.best_value * (1.0 + 1e-12) {
-            return;
-        }
-        let most = self.most[i].min((room / self.lengths[i]) as u64);
-        for n in (0..=most).rev() {
-            self.current[i] = n;
-            self.dfs(i + 1, room - n as Length * self.lengths[i], value + n as f64 * self.values[i]);
-            if self.nodes > self.limit {
-                break;
-            }
-        }
-        self.current[i] = 0;
-    }
-
-    /// What the rest could add at most: the groups from `i` taken by value per length, the last
-    /// one in part.
-    fn bound(&self, i: usize, mut room: Length) -> f64 {
-        let mut value = 0.0;
-        for j in i..self.lengths.len() {
-            let n = self.most[j].min((room / self.lengths[j]) as u64);
-            value += n as f64 * self.values[j];
-            room -= n as Length * self.lengths[j];
-            if n < self.most[j] {
-                return value + room as f64 * self.values[j] / self.lengths[j] as f64;
-            }
-        }
-        value
-    }
+    let lengths: Vec<Length> = groups.iter().map(|g| g.length).collect();
+    let (counts, _, visited) = crate::knapsack::solve(&lengths, values, demand, capacity, nodes);
+    (counts.iter().enumerate().filter(|&(_, &n)| n > 0).map(|(g, &n)| (g, n)).collect(), visited)
 }

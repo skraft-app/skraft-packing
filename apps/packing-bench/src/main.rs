@@ -10,8 +10,8 @@
 //! Options: `--data <dir>` (default `target/packing-data`), `--out <file.csv>` (default
 //! `target/packing-bench/results.csv`, one row per instance), `--first <n>` (the first `n`
 //! instances of each set); the bars' searches: `--passes`, `--pattern-nodes`, `--budget`,
-//! `--local-budget` (`LinearSettings`); the sheets' search: `--sheet-budget`, `--sheet-stall`
-//! (`SheetSettings`).
+//! `--local-budget` (`LinearSettings`); the sheets' search: `--sheet-budget`, `--sheet-stall`,
+//! `--sheet-svc-passes`, `--sheet-svc-budget` (`SheetSettings`).
 //!
 //! Each plan is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
@@ -148,10 +148,12 @@ fn main() -> ExitCode {
             "--local-budget" => options.linear.local_budget = number(args.next()),
             "--sheet-budget" => options.sheet.budget = number(args.next()),
             "--sheet-stall" => options.sheet.stall = number(args.next()),
+            "--sheet-svc-passes" => options.sheet.svc_passes = number(args.next()),
+            "--sheet-svc-budget" => options.sheet.svc_budget = number(args.next()),
             "-h" | "--help" => {
                 eprintln!(
                     "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] \
-                     [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--sheet-budget <n>] [--sheet-stall <n>] [set…]"
+                     [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--sheet-budget <n>] [--sheet-stall <n>] [--sheet-svc-passes <n>] [--sheet-svc-budget <n>] [set…]"
                 );
                 eprintln!("sets: {}", SETS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
                 return ExitCode::SUCCESS;

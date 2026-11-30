@@ -6,6 +6,7 @@
 //! Lengths are integers, in whatever unit the caller chooses (a tenth of a millimetre for the
 //! app): the solvers compare and add them, never divide them, so a plan is exact.
 
+mod knapsack;
 pub mod linear;
 pub mod sheet;
 
