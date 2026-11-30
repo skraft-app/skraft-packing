@@ -38,14 +38,17 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
     let cost_of = |sheets: &[Laid]| -> Cost { sheets.iter().map(|l| instance.stock[l.stock].cost()).sum() };
     let mut current: Vec<Laid> = start.sheets.iter().cloned().map(laid).collect();
     let mut best_cost = instance.cost(&start);
+    let mut best_kept = instance.kept_value(&start);
     let mut best = start;
+    // With offcuts to keep, a plan at the bound may still keep more.
+    let at_bound = |cost: Cost| cost <= bound && instance.keep.is_none();
     let pieces = instance.number_of_pieces() as i64;
     let most_ruined = (pieces / 10).clamp(1, 8);
     let mut rng = Rng(settings.seed | 1);
     let mut spent = 0u64;
 
     let mut stalled = 0u32;
-    while spent < settings.budget && stalled < settings.stall && best_cost > bound {
+    while spent < settings.budget && stalled < settings.stall && !at_bound(best_cost) {
         let mut attempt = current.clone();
         // Ruin: the least filled sheet for its size, and a few pieces at random.
         let least = (0..attempt.len())
@@ -115,9 +118,12 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
         stalled = if new < old { 0 } else { stalled + 1 };
         if new <= old {
             current = attempt;
-            if new.0 < best_cost {
-                best_cost = new.0;
-                best = plan_of(&current);
+            let plan = plan_of(&current);
+            let kept = instance.kept_value(&plan);
+            if new.0 < best_cost || (new.0 == best_cost && kept > best_kept) {
+                (best_cost, best_kept) = (new.0, kept);
+                best = plan;
+                stalled = 0;
             }
         }
     }

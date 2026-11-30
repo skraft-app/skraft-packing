@@ -243,6 +243,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     stock: vec![LinearStock::format(field(bin, "X", &instance)?)],
                     kerf: 0,
                     trim: 0,
+                    keep: None,
                     items: items
                         .iter()
                         .map(|row| Ok(LinearItem { length: field(row, "X", &instance)?, copies: copies(row) }))
@@ -261,6 +262,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     trim: 0,
                     stages,
                     first_cuts: first,
+                    keep: None,
                     items: items
                         .iter()
                         .map(|row| {

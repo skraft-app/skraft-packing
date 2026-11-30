@@ -23,6 +23,9 @@ pub struct LinearInstance {
     pub kerf: Length,
     /// What is cut off each end of a bar before its pieces, the cut's kerf included.
     pub trim: Length,
+    /// The shortest offcut worth keeping: at equal cost, the plan whose kept offcuts are
+    /// longest is preferred (decision 0063).
+    pub keep: Option<Length>,
     pub items: Vec<LinearItem>,
 }
 
@@ -68,6 +71,30 @@ pub struct LinearPlan {
 pub struct Bar {
     pub stock: usize,
     pub pieces: Vec<Piece>,
+}
+
+/// What is left of a bar past its last piece, long enough to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Offcut {
+    pub bar: usize,
+    pub offset: Length,
+    pub length: Length,
+}
+
+/// The offcuts of a plan worth keeping: past each bar's last piece and the cut after it, before
+/// its trim, at least `keep` long.
+pub fn kept_offcuts(instance: &LinearInstance, plan: &LinearPlan) -> Vec<Offcut> {
+    let Some(keep) = instance.keep else { return Vec::new() };
+    plan.bars
+        .iter()
+        .enumerate()
+        .filter_map(|(b, bar)| {
+            let end = bar.pieces.iter().map(|p| p.offset + instance.items[p.item].length).max()?;
+            let offset = end + instance.kerf;
+            let length = instance.stock[bar.stock].length - instance.trim - offset;
+            (length >= keep).then_some(Offcut { bar: b, offset, length })
+        })
+        .collect()
 }
 
 /// A piece of a bar: which item, from where along the bar.
@@ -251,17 +278,20 @@ pub fn solve_with(instance: &LinearInstance, settings: &LinearSettings) -> Resul
     instance.validate()?;
     let groups = group::groups(instance);
     let stocks = Stocks::new(instance);
+    let lengths: Vec<Length> = groups.iter().map(|g| g.length).collect();
     let first = fit_groups(&groups, &stocks, Fit::First)?;
     let best = fit_groups(&groups, &stocks, Fit::Best)?;
-    let mut bars = if stocks.total(&best) < stocks.total(&first) { best } else { first };
+    let mut bars = if stocks.better(&best, &first, &lengths) { best } else { first };
     let bound = cost_bound(instance);
-    if stocks.total(&bars) > bound {
-        if let Some(better) = svc::sequential_value_correction(&groups, &stocks, settings, bound, stocks.total(&bars)).0 {
+    if !stocks.done_at(&bars, bound) {
+        if let Some(better) = svc::sequential_value_correction(&groups, &stocks, settings, bound, &bars).0 {
             bars = better;
         }
         if stocks.total(&bars) > bound {
-            let lengths: Vec<Length> = groups.iter().map(|g| g.length).collect();
             local::eliminate(&mut bars, &lengths, &stocks, bound, settings.local_budget);
+        }
+        if instance.keep.is_some() {
+            local::concentrate(&mut bars, &lengths, &stocks, settings.local_budget);
         }
     }
     Ok(group::to_plan(instance, &groups, &bars))
@@ -312,6 +342,7 @@ mod tests {
             stock: vec![LinearStock::format(bar)],
             kerf,
             trim: 0,
+            keep: None,
             items: items.iter().map(|&(length, copies)| LinearItem { length, copies }).collect(),
         }
     }
@@ -410,6 +441,19 @@ mod tests {
     }
 
     #[test]
+    fn offcuts_worth_keeping_gather() {
+        // Pieces of 60, 30 and 30 on bars of 100: two bars either way. Kept from 50 on, the
+        // plan leaves one offcut of 70 rather than two of 40.
+        let inst = LinearInstance { keep: Some(50), ..instance(100, 0, &[(60, 1), (30, 2)]) };
+        let plan = solve(&inst).unwrap();
+        check(&inst, &plan).unwrap();
+        assert_eq!(plan.bars.len(), 2);
+        let kept = kept_offcuts(&inst, &plan);
+        assert_eq!(kept.iter().map(|o| o.length).collect::<Vec<_>>(), vec![70]);
+        assert_eq!(kept_offcuts(&LinearInstance { keep: None, ..inst }, &plan), Vec::new());
+    }
+
+    #[test]
     fn copies_are_counted() {
         // Only two bars of 100 for three pieces of 60.
         let short = LinearStock { copies: Some(2), ..LinearStock::format(100) };
@@ -449,10 +493,16 @@ mod tests {
                 stock.push(LinearStock { length, copies, cost, offcut });
             }
             let items: Vec<(Length, u32)> = (0..rng.range(1, 20)).map(|_| (rng.range(1, longest), rng.range(1, 4) as u32)).collect();
-            let inst = LinearInstance { stock, ..instance(longest, rng.range(0, 3), &items) };
+            let keep = (rng.range(0, 1) == 1).then(|| rng.range(1, longest));
+            let inst = LinearInstance { stock, keep, ..instance(longest, rng.range(0, 3), &items) };
             let plan = solve_with(&inst, &QUICK).unwrap();
             check(&inst, &plan).unwrap();
             assert!(inst.cost(&plan) >= cost_bound(&inst));
+            for offcut in kept_offcuts(&inst, &plan) {
+                let bar = &plan.bars[offcut.bar];
+                assert!(keep.is_some_and(|k| offcut.length >= k));
+                assert_eq!(offcut.offset + offcut.length, inst.stock[bar.stock].length - inst.trim);
+            }
         }
     }
 }

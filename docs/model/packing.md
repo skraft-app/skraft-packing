@@ -32,6 +32,13 @@ never reads the document.
   and takes the piece, the larger first on a tie. Once a plan is made, each bar or sheet moves to
   the cheapest stock with a copy left that still holds its pieces (`downsize`), the fullest
   first; a sheet's pieces are laid out again on the new stock.
+- **Offcuts kept** (`keep`: a length for bars; a length and a width, either way, for sheets).
+  An offcut at least that size is worth keeping: past a bar's last piece and the cut after it,
+  or a sheet tree's offcut leaf. `kept_offcuts` lists a plan's. **At equal cost only**, a plan
+  is better when the sum of its kept offcuts' lengths or areas squared is larger: the waste
+  gathered in few, large offcuts. A kept offcut never makes a plan dearer. With offcuts to
+  keep, the searches do not stop at the cost bound, since a plan at the bound may still keep
+  more.
 - **The cost bound** (`cost_bound`): with one format alone, its cost times the fewest bars or
   sheets; else the cheapest stock per length or area first, the pieces split at will, which a
   free offcut weakens. The solvers stop when a plan reaches it.
@@ -45,8 +52,9 @@ never reads the document.
   usable length (between its trims) plus the kerf, since its last piece needs no cut after it.
 - **Groups**: the searches see pieces of one length as one group, its demand their copies
   (`linear/group.rs`). The plan hands each group's pieces out item by item.
-- **`solve`** chains three solvers, and stops as soon as a plan reaches the cost bound:
-  1. **First fit and best fit decreasing** (`fit_decreasing`): the cheaper.
+- **`solve`** chains its solvers, and stops as soon as a plan reaches the cost bound (with
+  nothing to keep):
+  1. **First fit and best fit decreasing** (`fit_decreasing`): the better.
   2. **Sequential value correction** (Belov and Scheithauer, `linear/svc.rs`). Each pass fills
      the bars one pattern at a time. A pattern is the most valuable that the pieces left allow
      (a bounded knapsack, by depth-first search with the fractional bound), used as many times
@@ -64,6 +72,9 @@ never reads the document.
      piece longer than any it gives out, which leaves shorter free pieces, easier to place.
      The least filled bars are the least filled for their length. The free pieces left then
      go on new bars, and the plan is kept if it costs less.
+  4. **Gathering the offcuts** (`local::concentrate`), with offcuts to keep: a piece moved from
+     one bar to another, or swapped with one of the other's, while the offcuts kept are worth
+     more; a bar left empty is dropped.
 - **The searches count their work rather than time it** (`LinearSettings`): passes, nodes per
   pattern, nodes in all, and the exchanges' work. With no clock and a fixed seed, a run always
   gives the same plan.
@@ -113,8 +124,8 @@ which is how the grain is respected.
   cuts of the split before it.
 - **`solve`** chains two solvers, and stops as soon as a plan reaches the lower bound:
   1. **The best greedy** (`best_greedy`): the greedy with every combination of the 6 orders,
-     3 choices and 6 splits (108 runs), each downsized. It keeps the cheapest plan, then, on a
-     tie, the one that uses the least of its last sheet, which leaves the largest offcut.
+     3 choices and 6 splits (108 runs), each downsized. It keeps the cheapest plan, then the one
+     keeping most, then the one that uses the least of its last sheet.
   2. **Ruin and recreate** (after Schrimpf et al. and Christiaens and Vanden Berghe,
      `sheet/ruin.rs`). Each sheet keeps its pieces, and the greedy says whether it takes one
      more: it lays out its pieces and the new one under its 2 orders, 3 choices and 4 splits in
@@ -124,7 +135,7 @@ which is how the grain is respected.
      sheet is opened when none takes the piece, from the stock left. With several stocks, the
      attempt is downsized. An attempt is kept when it costs no more and leaves its least filled
      sheet no fuller. The waste gathers on one sheet until that
-     sheet is freed.
+     sheet is freed. The best plan is the cheapest, then the one keeping most.
 - **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
   (5 million), and attempts in a row without progress (10 000). Progress means a cheaper plan,
   or the least filled sheet emptier; an attempt accepted on a tie does not count. With no clock

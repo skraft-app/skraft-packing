@@ -8,6 +8,9 @@ use crate::{Cost, Length};
 
 pub(super) struct Stocks {
     pub capacity: Vec<Length>,
+    kerf: Length,
+    /// The shortest offcut worth keeping, if any.
+    keep: Option<Length>,
     pub cost: Vec<Cost>,
     /// `None`: as many as needed.
     pub copies: Vec<Option<u64>>,
@@ -29,7 +32,7 @@ impl Stocks {
                 .then(capacity[b].cmp(&capacity[a]))
                 .then(a.cmp(&b))
         });
-        Stocks { capacity, cost, copies, order }
+        Stocks { capacity, kerf: instance.kerf, keep: instance.keep, cost, copies, order }
     }
 
     /// The copies of each stock not used by `bars`.
@@ -47,6 +50,29 @@ impl Stocks {
     /// a copy left and room enough.
     pub fn open(&self, need: Length, left: &[Option<u64>]) -> Option<usize> {
         self.order.iter().copied().find(|&t| self.capacity[t] >= need && left[t].is_none_or(|n| n > 0))
+    }
+
+    /// What is left of a bar past its last piece and the cut after it.
+    fn offcut(&self, bar: &Bar, lengths: &[Length]) -> Length {
+        self.capacity[bar.stock] - bar.fill(lengths) - self.kerf
+    }
+
+    /// The value of the offcuts kept: the sum of their lengths squared (decision 0063).
+    pub fn kept(&self, bars: &[Bar], lengths: &[Length]) -> i128 {
+        let Some(keep) = self.keep else { return 0 };
+        bars.iter().map(|bar| self.offcut(bar, lengths)).filter(|&o| o >= keep).map(|o| o as i128 * o as i128).sum()
+    }
+
+    /// Whether `a` is a better plan than `b`: cheaper, or as cheap with more kept.
+    pub fn better(&self, a: &Bars, b: &Bars, lengths: &[Length]) -> bool {
+        let (ca, cb) = (self.total(a), self.total(b));
+        ca < cb || (ca == cb && self.kept(a, lengths) > self.kept(b, lengths))
+    }
+
+    /// Whether a plan at `target` cost can stop the search: nothing to keep that a search could
+    /// still improve.
+    pub fn done_at(&self, bars: &Bars, target: Cost) -> bool {
+        self.total(bars) <= target && self.keep.is_none()
     }
 
     pub fn total(&self, bars: &Bars) -> Cost {

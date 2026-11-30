@@ -70,7 +70,7 @@ fn projection(kinds: &[Kind], length: Length, width: Length, across: bool) -> u6
     if items.is_empty() {
         return 0;
     }
-    linear::lower_bound(&LinearInstance { stock: vec![LinearStock::format(bar)], kerf: 0, trim: 0, items })
+    linear::lower_bound(&LinearInstance { stock: vec![LinearStock::format(bar)], kerf: 0, trim: 0, keep: None, items })
 }
 
 /// Martello and Vigo's L2, the best over `p` and `q` among the pieces' sizes.
@@ -197,6 +197,7 @@ mod tests {
             trim: 0,
             stages: None,
             first_cuts: super::super::FirstCuts::Any,
+            keep: None,
             items: items.iter().map(|&(length, width, copies, rotate)| SheetItem { length, width, copies, rotate }).collect(),
         }
     }

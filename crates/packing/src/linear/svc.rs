@@ -24,7 +24,8 @@ struct Use {
     times: u64,
 }
 
-/// The cheapest plan of at most `passes` passes, or `None` if none costs less than `best`.
+/// The best plan of at most `passes` passes — the cheapest, then the one keeping most —, or
+/// `None` if none beats `best`.
 /// Stops as soon as a plan costs `target` (a lower bound: no plan costs less), or once the
 /// pattern searches have visited `budget` nodes; returns the nodes visited too.
 ///
@@ -36,7 +37,7 @@ pub(super) fn sequential_value_correction(
     stocks: &Stocks,
     settings: &super::LinearSettings,
     target: Cost,
-    best: Cost,
+    best: &Bars,
 ) -> (Option<Bars>, u64) {
     if groups.is_empty() {
         return (None, 0);
@@ -50,7 +51,8 @@ pub(super) fn sequential_value_correction(
     let charged = |t: usize| if stocks.cost[t] > 0 { stocks.cost[t] as f64 } else { stocks.capacity[t] as f64 * paid_rate };
     let mut rng = Rng(settings.seed | 1);
     let mut values: Vec<f64> = groups.iter().map(|g| g.length as f64).collect();
-    let mut best_cost = best;
+    let mut best_cost = stocks.total(best);
+    let mut best_kept = stocks.kept(best, &lengths);
     let mut best_plan: Option<Bars> = None;
     let mut local_spent = 0u64;
 
@@ -113,10 +115,12 @@ pub(super) fn sequential_value_correction(
         if stocks.total(&plan) > target && local_spent < settings.local_budget {
             local_spent += local::eliminate(&mut plan, &lengths, stocks, target, settings.local_budget - local_spent);
         }
-        if stocks.total(&plan) < best_cost {
-            best_cost = stocks.total(&plan);
+        let (cost, kept) = (stocks.total(&plan), stocks.kept(&plan, &lengths));
+        if cost < best_cost || (cost == best_cost && kept > best_kept) {
+            (best_cost, best_kept) = (cost, kept);
+            let done = stocks.done_at(&plan, target);
             best_plan = Some(plan);
-            if best_cost <= target {
+            if done {
                 break;
             }
         }

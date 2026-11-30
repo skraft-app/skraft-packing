@@ -142,3 +142,65 @@ fn remove_positions(pieces: &mut Vec<usize>, positions: &[usize]) {
         pieces.swap_remove(p);
     }
 }
+
+/// Moves and swaps of one piece between two bars while they raise the value of the offcuts
+/// kept: the waste gathers on fewer bars, in longer offcuts. A bar left empty is dropped, the
+/// plan then cheaper. Stops when no move helps or `budget` units of work are spent; returns the
+/// work spent.
+pub(super) fn concentrate(bars: &mut Bars, lengths: &[Length], stocks: &Stocks, budget: u64) -> u64 {
+    let mut spent = 0u64;
+    loop {
+        let mut improved = false;
+        'pairs: for a in 0..bars.len() {
+            for b in (0..bars.len()).filter(|&b| b != a) {
+                let before = stocks.kept(&[bars[a].clone(), bars[b].clone()], lengths);
+                let room_b = stocks.capacity[bars[b].stock] - bars[b].fill(lengths);
+                let room_a = stocks.capacity[bars[a].stock] - bars[a].fill(lengths);
+                for i in 0..bars[a].groups.len() {
+                    let g = bars[a].groups[i];
+                    spent += 1;
+                    // The piece from a to b.
+                    if lengths[g] <= room_b {
+                        let (mut na, mut nb) = (bars[a].clone(), bars[b].clone());
+                        na.groups.swap_remove(i);
+                        nb.groups.push(g);
+                        if na.groups.is_empty() || stocks.kept(&[na.clone(), nb.clone()], lengths) > before {
+                            bars[b] = nb;
+                            if na.groups.is_empty() {
+                                bars.remove(a);
+                            } else {
+                                bars[a] = na;
+                            }
+                            improved = true;
+                            break 'pairs;
+                        }
+                    }
+                    // The piece for one of b's.
+                    for j in 0..bars[b].groups.len() {
+                        let h = bars[b].groups[j];
+                        spent += 1;
+                        let d = lengths[h] - lengths[g];
+                        if d == 0 || d > room_a || -d > room_b {
+                            continue;
+                        }
+                        let (mut na, mut nb) = (bars[a].clone(), bars[b].clone());
+                        na.groups[i] = h;
+                        nb.groups[j] = g;
+                        if stocks.kept(&[na.clone(), nb.clone()], lengths) > before {
+                            bars[a] = na;
+                            bars[b] = nb;
+                            improved = true;
+                            break 'pairs;
+                        }
+                    }
+                }
+            }
+            if spent >= budget {
+                return spent;
+            }
+        }
+        if !improved || spent >= budget {
+            return spent;
+        }
+    }
+}

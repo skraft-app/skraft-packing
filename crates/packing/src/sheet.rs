@@ -24,6 +24,9 @@ pub struct SheetInstance {
     pub stages: Option<u32>,
     /// Which way the first stage's cuts run.
     pub first_cuts: FirstCuts,
+    /// The smallest offcut worth keeping, its length and width either way: at equal cost, the
+    /// plan whose kept offcuts are largest is preferred (decision 0063).
+    pub keep: Option<(Length, Length)>,
     pub items: Vec<SheetItem>,
 }
 
@@ -143,6 +146,29 @@ pub enum Content {
     Split { along_x: bool, parts: Vec<Cut> },
 }
 
+/// An offcut of a sheet large enough to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Offcut {
+    pub sheet: usize,
+    pub x: Length,
+    pub y: Length,
+    pub length: Length,
+    pub width: Length,
+}
+
+/// The offcuts of a plan worth keeping: the trees' offcuts at least `keep`, either way.
+pub fn kept_offcuts(instance: &SheetInstance, plan: &SheetPlan) -> Vec<Offcut> {
+    let mut kept = Vec::new();
+    for (s, sheet) in plan.sheets.iter().enumerate() {
+        sheet.cut.offcuts(&mut |c| {
+            if instance.worth_keeping(c) {
+                kept.push(Offcut { sheet: s, x: c.x, y: c.y, length: c.length, width: c.width });
+            }
+        });
+    }
+    kept
+}
+
 /// A piece of a sheet: which item, its corner nearest the sheet's origin, turned or not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placement {
@@ -159,6 +185,15 @@ impl Cut {
         let mut placements = Vec::new();
         self.collect(&mut placements);
         placements
+    }
+
+    /// Calls `found` on each offcut of the tree.
+    fn offcuts(&self, found: &mut impl FnMut(&Cut)) {
+        match &self.content {
+            Content::Offcut => found(self),
+            Content::Piece { .. } => {}
+            Content::Split { parts, .. } => parts.iter().for_each(|part| part.offcuts(found)),
+        }
     }
 
     fn collect(&self, placements: &mut Vec<Placement>) {
@@ -244,6 +279,30 @@ impl SheetInstance {
     fn fits(&self, t: usize, (l, w): (Length, Length)) -> bool {
         let inner = self.inner(t);
         l <= inner.l && w <= inner.w
+    }
+
+    /// Whether an offcut is large enough to keep.
+    fn worth_keeping(&self, c: &Cut) -> bool {
+        self.keep.is_some_and(|(l, w)| (c.length >= l && c.width >= w) || (c.length >= w && c.width >= l))
+    }
+
+    /// The value of a sheet's kept offcuts: the sum of their areas squared (decision 0063).
+    fn kept(&self, cut: &Cut) -> i128 {
+        let mut value = 0i128;
+        if self.keep.is_some() {
+            cut.offcuts(&mut |c| {
+                if self.worth_keeping(c) {
+                    let area = c.length as i128 * c.width as i128;
+                    value += area * area;
+                }
+            });
+        }
+        value
+    }
+
+    /// The value of a plan's kept offcuts.
+    pub fn kept_value(&self, plan: &SheetPlan) -> i128 {
+        plan.sheets.iter().map(|sheet| self.kept(&sheet.cut)).sum()
     }
 
     /// What a plan costs.
@@ -723,7 +782,7 @@ pub fn solve(instance: &SheetInstance) -> Result<SheetPlan, PackingError> {
 pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<SheetPlan, PackingError> {
     let greedy = best_greedy(instance)?;
     let bound = cost_bound(instance);
-    if instance.cost(&greedy) <= bound {
+    if instance.cost(&greedy) <= bound && instance.keep.is_none() {
         return Ok(greedy);
     }
     Ok(ruin::ruin_and_recreate(instance, greedy, settings, bound))
@@ -755,16 +814,19 @@ pub fn cost_bound(instance: &SheetInstance) -> Cost {
     cost.min(Cost::MAX as i128) as Cost
 }
 
-/// The best plan of the greedy over every order, choice and split: the cheapest, then the least
-/// used on the last sheet (the largest offcut).
+/// The best plan of the greedy over every order, choice and split: the cheapest, then the one
+/// keeping most, then the least used on the last sheet (the largest offcut).
 pub fn best_greedy(instance: &SheetInstance) -> Result<SheetPlan, PackingError> {
     instance.validate()?;
-    let mut best: Option<((Cost, i128), SheetPlan)> = None;
+    // (cost, kept value reversed, last sheet's area): the smaller the better.
+    type Key = (Cost, std::cmp::Reverse<i128>, i128);
+    let mut best: Option<(Key, SheetPlan)> = None;
     for order in ORDERS {
         for choice in CHOICES {
             for split in SPLITS {
                 let plan = greedy(instance, order, choice, split)?;
-                let key = (instance.cost(&plan), plan.sheets.last().map_or(0, |sheet| pieces_area(instance, &sheet.cut)));
+                let last = plan.sheets.last().map_or(0, |sheet| pieces_area(instance, &sheet.cut));
+                let key = (instance.cost(&plan), std::cmp::Reverse(instance.kept_value(&plan)), last);
                 if best.as_ref().is_none_or(|b| key < b.0) {
                     best = Some((key, plan));
                 }
@@ -874,6 +936,7 @@ mod tests {
             trim: 0,
             stages: None,
             first_cuts: FirstCuts::Any,
+            keep: None,
             items: items.iter().map(|&(length, width, copies, rotate)| SheetItem { length, width, copies, rotate }).collect(),
         }
     }
@@ -1103,6 +1166,19 @@ mod tests {
     }
 
     #[test]
+    fn offcuts_worth_keeping_gather() {
+        // A sheet 100 × 100, two pieces 50 × 50 and two 50 × 20: one sheet either way. Kept from
+        // 50 × 50, the plan leaves the square 50 × 50 corner free in one piece.
+        let inst = SheetInstance { keep: Some((50, 50)), ..instance(100, 100, 0, &[(50, 50, 2, false), (50, 20, 2, false)]) };
+        let plan = solve(&inst).unwrap();
+        check(&inst, &plan).unwrap();
+        assert_eq!(plan.sheets.len(), 1);
+        let kept = kept_offcuts(&inst, &plan);
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].length >= 50 && kept[0].width >= 50);
+    }
+
+    #[test]
     fn sheet_copies_are_counted() {
         let one = SheetStock { copies: Some(1), ..SheetStock::format(100, 100) };
         let inst = SheetInstance { stock: vec![one], ..instance(100, 100, 0, &[(60, 60, 2, false)]) };
@@ -1132,6 +1208,7 @@ mod tests {
             let inst = SheetInstance {
                 stock,
                 stages: [None, Some(2), Some(3)][rng.range(0, 2) as usize],
+                keep: (rng.range(0, 1) == 1).then(|| (rng.range(1, length), rng.range(1, width))),
                 ..instance(length, width, rng.range(0, 3), &items)
             };
             let plan = solve_with(&inst, &QUICK).unwrap();
