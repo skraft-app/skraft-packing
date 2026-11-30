@@ -8,6 +8,7 @@
 
 mod knapsack;
 pub mod linear;
+mod power;
 pub mod sheet;
 
 /// A length, in the caller's unit.

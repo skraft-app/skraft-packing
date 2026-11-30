@@ -59,8 +59,9 @@ never reads the document.
      the bars one pattern at a time. A pattern is the most valuable that the pieces left allow
      (a bounded knapsack, by depth-first search with the fractional bound), used as many times
      as the demand allows. A piece's value starts at its length. Each pattern then charges its
-     bar, waste included, to its pieces in proportion to their length raised to a power drawn
-     between 1 and 1.15. The pieces that leave waste wherever they go get dearer, so later
+     bar, waste included, to its pieces in proportion to their length raised to a power: the
+     first ten passes sweep it from 1 to 1.3, the later ones draw it around the power of the
+     best plan (± 0.15; `power.rs`, shared with the sheets, whose sweep goes up to 2). The pieces that leave waste wherever they go get dearer, so later
      passes place them first, while there is still something to combine them with. A pass
      that cannot beat the best plan so far is given up. With several stocks, each bar is cut
      from the stock whose best pattern gives the most value for its cost, a free offcut first;

@@ -10,6 +10,7 @@
 use super::group::{Bar, Bars, Group};
 use super::local;
 use super::stock::Stocks;
+use crate::power::Powers;
 use crate::rng::Rng;
 use crate::{Cost, Length};
 
@@ -57,11 +58,12 @@ pub(super) fn sequential_value_correction(
     let mut local_spent = 0u64;
 
     let mut spent = 0u64;
-    for _ in 0..settings.passes {
+    let mut powers = Powers::new(settings.passes, crate::power::BAR_TOP);
+    for pass in 0..settings.passes {
         if spent >= settings.budget {
             break;
         }
-        let power = 1.0 + 0.15 * rng.unit();
+        let power = powers.of(pass, &mut rng);
         let mut weights: Vec<f64> = groups.iter().map(|g| g.demand as f64).collect();
         let mut demand: Vec<u64> = groups.iter().map(|g| g.demand).collect();
         let mut left_stock = stocks.copies.clone();
@@ -120,6 +122,7 @@ pub(super) fn sequential_value_correction(
             (best_cost, best_kept) = (cost, kept);
             let done = stocks.done_at(&plan, target);
             best_plan = Some(plan);
+            powers.best(power);
             if done {
                 break;
             }
