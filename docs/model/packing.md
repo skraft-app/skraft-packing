@@ -133,10 +133,12 @@ which is how the grain is respected.
      hundreds of sheets repeat a few layouts. A pattern is one sheet cut into strips across it
      (stage 1), then each strip into stacks (stage 2). From three stages, a stack is a pile of
      pieces of one kind (stage 3); in two, it holds one piece, freed from its waste by a recut.
-     The first stage's cuts run the way `first_cuts` sets, or both are tried. Strips are chosen
-     one at a time: the one giving the most value per depth, each filled by the bounded
-     knapsack of stacks (`knapsack`, shared with the bars). A strip is only as deep as its
-     deepest stack. The pattern of the stock giving the most value for its cost (a free one
+     The first stage's cuts run the way `first_cuts` sets, or both are tried. A strip of a given
+     depth is filled by the bounded knapsack of stacks (`knapsack`, shared with the bars), and
+     is only as deep as its deepest stack. The strips are chosen two ways, the more valuable
+     pattern kept: one at a time, the one giving the most value per depth; or at once, by a
+     knapsack over the best strip of each depth, then laid the densest first, each filled again
+     from the pieces still left, the room left filled one at a time. The pattern of the stock giving the most value for its cost (a free one
      first) is used as many times as the demand and the stock allow. The values are corrected
      as for bars, a sheet's cost charged to its pieces by area raised to the power. A pass that
      cannot beat the best plan is given up (`fractional`). Settings: `svc_passes` (50),

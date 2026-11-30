@@ -4,9 +4,10 @@
 //!
 //! A pattern is one sheet cut into strips across it (stage 1), each strip into stacks
 //! (stage 2), each stack a pile of pieces of one kind (stage 3; one piece in two stages, freed
-//! from its waste by a recut). Strips are chosen one at a time, the one giving the most value
-//! per depth, each filled by a bounded knapsack of stacks. A pattern is used as many times as
-//! the demand and the stock allow; the values are corrected from pass to pass as for bars.
+//! from its waste by a recut). Each strip is filled by a bounded knapsack of stacks; the strips
+//! are chosen one at a time, the one giving the most value per depth, or at once by a knapsack
+//! over the depths, whichever pattern is worth more. A pattern is used as many times as the
+//! demand and the stock allow; the values are corrected from pass to pass as for bars.
 
 use super::{Content, Cut, FirstCuts, Sheet, SheetInstance, SheetPlan, SheetSettings};
 use crate::rng::Rng;
@@ -195,6 +196,139 @@ fn in_strip(kind: &Kind, turned: bool, along_y: bool) -> (Length, Length) {
     if along_y { (l, w) } else { (w, l) }
 }
 
+/// The frame a pattern's strips are laid in, and what fills them.
+struct Frame<'a> {
+    kinds: &'a [Kind],
+    values: &'a [f64],
+    along_y: bool,
+    /// Along a strip.
+    length: Length,
+    kerf: Length,
+    /// Whether a stack may pile pieces (three stages or more).
+    piles: bool,
+}
+
+impl Frame<'_> {
+    /// The strips' depths worth trying: the sizes across of the pieces `left`, within `room`.
+    fn depths(&self, left: &[u64], room: Length) -> Vec<Length> {
+        let mut depths: Vec<Length> = (0..self.kinds.len())
+            .filter(|&j| left[j] > 0)
+            .flat_map(|j| self.kinds[j].orientations().map(move |o| in_strip(&self.kinds[j], o, self.along_y)))
+            .filter(|&(a, c)| a <= self.length && c + self.kerf <= room)
+            .map(|(_, c)| c)
+            .collect();
+        depths.sort_unstable();
+        depths.dedup();
+        depths
+    }
+
+    /// The most valuable strip at most `h` deep from the pieces `left`, brought down to its
+    /// deepest stack: the strip, the pieces it takes of each kind, its value.
+    fn strip(&self, h: Length, left: &[u64], spent: &mut u64) -> Option<(Strip, Vec<u64>, f64)> {
+        let (kinds, kerf) = (self.kinds, self.kerf);
+        // Per kind, its best stack in a strip this deep.
+        let stacks: Vec<Option<Stack>> = (0..kinds.len())
+            .map(|j| {
+                (left[j] > 0)
+                    .then(|| {
+                        kinds[j]
+                            .orientations()
+                            .filter_map(|o| {
+                                let (a, c) = in_strip(&kinds[j], o, self.along_y);
+                                (a <= self.length && c <= h).then(|| {
+                                    let count = if self.piles { ((h + kerf) / (c + kerf)) as u64 } else { 1 }.min(left[j]);
+                                    (count as f64 * self.values[j] / (a + kerf) as f64, Stack { kind: j, turned: o, count })
+                                })
+                            })
+                            .max_by(|x, y| x.0.total_cmp(&y.0))
+                            .map(|(_, s)| s)
+                    })
+                    .flatten()
+            })
+            .collect();
+        let lengths: Vec<Length> =
+            stacks.iter().map(|s| s.as_ref().map_or(1, |s| in_strip(&kinds[s.kind], s.turned, self.along_y).0 + kerf)).collect();
+        let stack_values: Vec<f64> = stacks.iter().map(|s| s.as_ref().map_or(0.0, |s| s.count as f64 * self.values[s.kind])).collect();
+        let most: Vec<u64> = stacks.iter().map(|s| s.as_ref().map_or(0, |s| left[s.kind] / s.count)).collect();
+        let (counts, value, nodes) = knapsack::solve(&lengths, &stack_values, &most, self.length + kerf, 20_000);
+        *spent += u64::from(nodes);
+        if value <= 0.0 {
+            return None;
+        }
+        let chosen: Vec<Stack> = stacks
+            .iter()
+            .zip(&counts)
+            .filter_map(|(s, &n)| s.as_ref().map(|s| std::iter::repeat_n(s.clone(), n as usize)))
+            .flatten()
+            .collect();
+        let deep = chosen
+            .iter()
+            .map(|s| {
+                let c = in_strip(&kinds[s.kind], s.turned, self.along_y).1;
+                s.count as Length * (c + kerf) - kerf
+            })
+            .max()
+            .unwrap_or(h);
+        let mut taken = vec![0u64; kinds.len()];
+        for s in &chosen {
+            taken[s.kind] += s.count;
+        }
+        Some((Strip { depth: deep, stacks: chosen }, taken, value))
+    }
+
+    /// Strips added one at a time into `room`, the one giving the most value per depth first.
+    fn fill(&self, strips: &mut Vec<Strip>, left: &mut [u64], room: &mut Length, spent: &mut u64) {
+        loop {
+            let mut best: Option<(f64, Strip, Vec<u64>)> = None;
+            for h in self.depths(left, *room) {
+                let Some((strip, taken, value)) = self.strip(h, left, spent) else { continue };
+                let density = value / (strip.depth + self.kerf) as f64;
+                if best.as_ref().is_none_or(|b| density > b.0) {
+                    best = Some((density, strip, taken));
+                }
+            }
+            let Some((_, strip, taken)) = best else { break };
+            for (l, n) in left.iter_mut().zip(&taken) {
+                *l -= n;
+            }
+            *room -= strip.depth + self.kerf;
+            strips.push(strip);
+        }
+    }
+
+    /// The strips chosen at once: a knapsack over the best strip of each depth, each as many
+    /// times as its pieces allow, then laid the densest first, each filled again from the
+    /// pieces still left; the room left filled one strip at a time.
+    fn at_once(&self, strips: &mut Vec<Strip>, left: &mut [u64], room: &mut Length, spent: &mut u64) {
+        let candidates: Vec<(Strip, Vec<u64>, f64)> =
+            self.depths(left, *room).into_iter().filter_map(|h| self.strip(h, left, spent)).collect();
+        let lengths: Vec<Length> = candidates.iter().map(|c| c.0.depth + self.kerf).collect();
+        let values: Vec<f64> = candidates.iter().map(|c| c.2).collect();
+        let most: Vec<u64> =
+            candidates.iter().map(|c| (0..left.len()).filter(|&j| c.1[j] > 0).map(|j| left[j] / c.1[j]).min().unwrap_or(0)).collect();
+        let (counts, _, nodes) = knapsack::solve(&lengths, &values, &most, *room, 20_000);
+        *spent += u64::from(nodes);
+        let mut chosen: Vec<usize> = (0..candidates.len()).filter(|&c| counts[c] > 0).collect();
+        chosen.sort_by(|&a, &b| (values[b] / lengths[b] as f64).total_cmp(&(values[a] / lengths[a] as f64)));
+        for c in chosen {
+            for _ in 0..counts[c] {
+                let h = candidates[c].0.depth;
+                if h + self.kerf > *room {
+                    break;
+                }
+                let Some((strip, taken, _)) = self.strip(h, left, spent) else { break };
+                for (l, n) in left.iter_mut().zip(&taken) {
+                    *l -= n;
+                }
+                *room -= strip.depth + self.kerf;
+                strips.push(strip);
+            }
+        }
+        self.fill(strips, left, room, spent);
+    }
+}
+
+/// The most valuable of the two ways of choosing the strips: one at a time, or at once.
 #[allow(clippy::too_many_arguments)]
 fn pattern_way(
     instance: &SheetInstance,
@@ -208,88 +342,25 @@ fn pattern_way(
     let inner = instance.inner(t);
     let kerf = instance.kerf;
     let (length, depth) = if along_y { (inner.l, inner.w) } else { (inner.w, inner.l) };
-    let piles = instance.stages.is_none_or(|n| n >= 3);
-    let mut left = demand.to_vec();
-    let mut room = depth + kerf;
-    let mut strips = Vec::new();
-    loop {
-        // The strips' depths worth trying: the pieces' sizes across.
-        let mut depths: Vec<Length> = (0..kinds.len())
-            .filter(|&j| left[j] > 0)
-            .flat_map(|j| kinds[j].orientations().map(move |o| in_strip(&kinds[j], o, along_y)))
-            .filter(|&(a, c)| a <= length && c + kerf <= room)
-            .map(|(_, c)| c)
-            .collect();
-        depths.sort_unstable();
-        depths.dedup();
-        // The best strip: the most value per depth.
-        let mut best: Option<(f64, Strip, Vec<u64>)> = None;
-        for &h in &depths {
-            // Per kind, its best stack in a strip this deep.
-            let stacks: Vec<Option<Stack>> = (0..kinds.len())
-                .map(|j| {
-                    (left[j] > 0)
-                        .then(|| {
-                            kinds[j]
-                                .orientations()
-                                .filter_map(|o| {
-                                    let (a, c) = in_strip(&kinds[j], o, along_y);
-                                    (a <= length && c <= h).then(|| {
-                                        let count = if piles { ((h + kerf) / (c + kerf)) as u64 } else { 1 }.min(left[j]);
-                                        (count as f64 * values[j] / (a + kerf) as f64, Stack { kind: j, turned: o, count })
-                                    })
-                                })
-                                .max_by(|x, y| x.0.total_cmp(&y.0))
-                                .map(|(_, s)| s)
-                        })
-                        .flatten()
-                })
-                .collect();
-            let lengths: Vec<Length> =
-                stacks.iter().map(|s| s.as_ref().map_or(1, |s| in_strip(&kinds[s.kind], s.turned, along_y).0 + kerf)).collect();
-            let stack_values: Vec<f64> = stacks.iter().map(|s| s.as_ref().map_or(0.0, |s| s.count as f64 * values[s.kind])).collect();
-            let most: Vec<u64> = stacks.iter().map(|s| s.as_ref().map_or(0, |s| left[s.kind] / s.count)).collect();
-            let (counts, value, nodes) = knapsack::solve(&lengths, &stack_values, &most, length + kerf, 20_000);
-            *spent += u64::from(nodes);
-            if value <= 0.0 {
-                continue;
+    let frame = Frame { kinds, values, along_y, length, kerf, piles: instance.stages.is_none_or(|n| n >= 3) };
+    let value = |p: &Pattern| p.counts.iter().zip(values).map(|(&n, &v)| n as f64 * v).sum::<f64>();
+    [false, true]
+        .into_iter()
+        .filter_map(|at_once| {
+            let mut left = demand.to_vec();
+            let mut room = depth + kerf;
+            let mut strips = Vec::new();
+            if at_once {
+                frame.at_once(&mut strips, &mut left, &mut room, spent);
+            } else {
+                frame.fill(&mut strips, &mut left, &mut room, spent);
             }
-            let chosen: Vec<Stack> = stacks
-                .iter()
-                .zip(&counts)
-                .filter_map(|(s, &n)| s.as_ref().map(|s| std::iter::repeat_n(s.clone(), n as usize)))
-                .flatten()
-                .collect();
-            // The strip only as deep as its deepest stack.
-            let deep = chosen
-                .iter()
-                .map(|s| {
-                    let c = in_strip(&kinds[s.kind], s.turned, along_y).1;
-                    s.count as Length * (c + kerf) - kerf
-                })
-                .max()
-                .unwrap_or(h);
-            let density = value / (deep + kerf) as f64;
-            if best.as_ref().is_none_or(|b| density > b.0) {
-                let mut taken = vec![0u64; kinds.len()];
-                for s in &chosen {
-                    taken[s.kind] += s.count;
-                }
-                best = Some((density, Strip { depth: deep, stacks: chosen }, taken));
-            }
-        }
-        let Some((_, strip, taken)) = best else { break };
-        for j in 0..kinds.len() {
-            left[j] -= taken[j];
-        }
-        room -= strip.depth + kerf;
-        strips.push(strip);
-    }
-    if strips.is_empty() {
-        return None;
-    }
-    let counts = demand.iter().zip(&left).map(|(&d, &l)| d - l).collect();
-    Some(Pattern { stock: t, along_y, strips, counts })
+            (!strips.is_empty()).then(|| {
+                let counts = demand.iter().zip(&left).map(|(&d, &l)| d - l).collect();
+                Pattern { stock: t, along_y, strips, counts }
+            })
+        })
+        .max_by(|a, b| value(a).total_cmp(&value(b)))
 }
 
 /// The sheets of the patterns used, each kind's pieces handed out item by item.
