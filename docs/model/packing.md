@@ -76,6 +76,14 @@ which is how the grain is respected.
   The placements (`Cut::placements`: item, corner, turned) follow from the tree. **Why** a tree
   rather than placements: the workshop needs the cuts themselves, the stage limit is a
   constraint on the tree, and an offcut is a leaf.
+- **Stages** (`stages`: 2, 3 or `None` for no limit; `first_cuts`: `Any`, `AcrossLength`,
+  `AcrossWidth`). A series of cuts is one stage. A split at the root is stage 1 if it runs the
+  way `first_cuts` sets, else stage 2, the first stage then having no cut. A part split the
+  other way starts the next stage, and split the same way carries on the same series. One stage
+  past the last, only a **recut** is allowed: a piece freed from its waste, nothing cut from the
+  waste again. The greedy keeps, with each free rectangle, the way and stage of the series that
+  made it. A piece goes into it only by a layout that keeps within the stages: the one its
+  `Split` prefers, else the other way. A recut's rest is not a free rectangle.
 
 - **Guillotine plans**: each cut runs straight across the piece it splits, as a panel saw does,
   with no limit on the number of stages.
@@ -127,6 +135,8 @@ the tree:
 - each root is the sheet within its trims;
 - each split's parts start at the rectangle's start, follow one another with at least a kerf
   between them, end within it, and span it the other way;
+- each split is within the stages, or one past the last as a recut: a piece, and at most an
+  offcut after it;
 - each piece is exactly its rectangle, turned only if its item may be;
 - each item is cut as many times as its copies.
 
@@ -146,7 +156,8 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
 
 - **The data** come from PackingSolver: its `data/` folder pinned to one commit (Berkey and
   Wang, Martello and Vigo, with the best known values for guillotine bin packing, oriented and
-  turned) and its one-dimensional archive, whose SHA-256 is checked (Falkenauer, Scholl,
+  turned, in unlimited stages or in three with a recut, the first stage across the width:
+  PackingSolver's UO, UR, 3NHO and 3NHR) and its one-dimensional archive, whose SHA-256 is checked (Falkenauer, Scholl,
   Schwerin, Wäscher, Gschwind). They are not stored in Skraft's repository.
 - **The reference** of an instance is its best known value when the literature gives one: the
   sheet sets and Gschwind's. Otherwise it is the solver's lower bound, and the gap is then an

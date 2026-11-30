@@ -24,7 +24,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings};
-use skraft_packing::sheet::{self, SheetInstance, SheetItem, SheetSettings};
+use skraft_packing::sheet::{self, FirstCuts, SheetInstance, SheetItem, SheetSettings};
 
 /// A set of instances: a folder of PackingSolver's data, or a list of them with their best
 /// known values.
@@ -37,9 +37,12 @@ struct Set {
 #[derive(Clone, Copy)]
 enum Kind {
     Linear,
-    /// Guillotine sheets, the parts turned or not.
+    /// Guillotine sheets, the parts turned or not, in so many stages (`None`: no limit) the
+    /// first one way.
     Sheet {
         rotate: bool,
+        stages: Option<u32>,
+        first: FirstCuts,
     },
 }
 
@@ -60,8 +63,28 @@ const SETS: &[Set] = &[
     Set { name: "linear-schwerin-2", kind: Kind::Linear, source: Source::Folder("onedimensional/schwerin1997_2") },
     Set { name: "linear-wascher", kind: Kind::Linear, source: Source::Folder("onedimensional/wascher1996") },
     Set { name: "linear-gschwind", kind: Kind::Linear, source: Source::Listed("onedimensional/data_gschwind2016.csv") },
-    Set { name: "sheet-uo", kind: Kind::Sheet { rotate: false }, source: Source::Listed("rectangle/data_bin_packing_uo.csv") },
-    Set { name: "sheet-ur", kind: Kind::Sheet { rotate: true }, source: Source::Listed("rectangle/data_bin_packing_ur.csv") },
+    Set {
+        name: "sheet-uo",
+        kind: Kind::Sheet { rotate: false, stages: None, first: FirstCuts::Any },
+        source: Source::Listed("rectangle/data_bin_packing_uo.csv"),
+    },
+    Set {
+        name: "sheet-ur",
+        kind: Kind::Sheet { rotate: true, stages: None, first: FirstCuts::Any },
+        source: Source::Listed("rectangle/data_bin_packing_ur.csv"),
+    },
+    // Three stages, a recut allowed, the first stage's cuts across the width (PackingSolver's
+    // 3NHO and 3NHR).
+    Set {
+        name: "sheet-3nho",
+        kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::AcrossWidth },
+        source: Source::Listed("rectangle/data_bin_packing_3nho.csv"),
+    },
+    Set {
+        name: "sheet-3nhr",
+        kind: Kind::Sheet { rotate: true, stages: Some(3), first: FirstCuts::AcrossWidth },
+        source: Source::Listed("rectangle/data_bin_packing_3nhr.csv"),
+    },
 ];
 
 /// What the options change: how many instances per set, the solvers' settings.
@@ -231,12 +254,14 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                 linear::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
                 Run { instance, best_known, bound: linear::lower_bound(&inst), ours: plan.bars.len() as u64, millis }
             }
-            Kind::Sheet { rotate } => {
+            Kind::Sheet { rotate, stages, first } => {
                 let inst = SheetInstance {
                     length: field(bin, "WIDTH", &instance)?,
                     width: field(bin, "HEIGHT", &instance)?,
                     kerf: 0,
                     trim: 0,
+                    stages,
+                    first_cuts: first,
                     items: items
                         .iter()
                         .map(|row| {

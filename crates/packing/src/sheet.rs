@@ -21,7 +21,48 @@ pub struct SheetInstance {
     pub kerf: Length,
     /// What is cut off every edge of a sheet before its pieces, the cut's kerf included.
     pub trim: Length,
+    /// How many stages of cuts a sheet may take, `None` for no limit. A piece shorter than its
+    /// part at the last stage is freed from its waste by one more cut (a recut).
+    pub stages: Option<u32>,
+    /// Which way the first stage's cuts run.
+    pub first_cuts: FirstCuts,
     pub items: Vec<SheetItem>,
+}
+
+/// Which way the first stage's cuts run (decision 0063).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FirstCuts {
+    /// Either way.
+    #[default]
+    Any,
+    /// Across the sheet's length: the first parts lie side by side along `x`.
+    AcrossLength,
+    /// Across the sheet's width: the first parts lie one above the other along `y`.
+    AcrossWidth,
+}
+
+impl FirstCuts {
+    /// The stage a series of cuts at the root makes: 1 if the first stage runs its way, else 2,
+    /// the first stage then having no cut.
+    fn root_stage(self, along_x: bool) -> u32 {
+        match self {
+            FirstCuts::Any => 1,
+            FirstCuts::AcrossLength => {
+                if along_x {
+                    1
+                } else {
+                    2
+                }
+            }
+            FirstCuts::AcrossWidth => {
+                if along_x {
+                    2
+                } else {
+                    1
+                }
+            }
+        }
+    }
 }
 
 /// A rectangle wanted, `copies` times.
@@ -90,8 +131,8 @@ impl Cut {
         }
     }
 
-    /// Turns the `n`-th piece of the tree (in the order of `placements`) into an offcut;
-    /// returns its item.
+    /// Turns the `n`-th piece of the tree (in the order of `placements`) into an offcut, and a
+    /// split left with offcuts only into one; returns its item.
     pub(crate) fn take_piece(&mut self, n: usize) -> Option<usize> {
         fn walk(cut: &mut Cut, n: &mut usize) -> Option<usize> {
             match &mut cut.content {
@@ -105,7 +146,14 @@ impl Cut {
                     None
                 }
                 Content::Offcut => None,
-                Content::Split { parts, .. } => parts.iter_mut().find_map(|part| walk(part, n)),
+                Content::Split { parts, .. } => {
+                    let item = parts.iter_mut().find_map(|part| walk(part, n));
+                    // Cuts between offcuts only are no cuts: the rectangle is one offcut.
+                    if item.is_some() && parts.iter().all(|part| part.content == Content::Offcut) {
+                        cut.content = Content::Offcut;
+                    }
+                    item
+                }
             }
         }
         walk(self, &mut { n })
@@ -129,7 +177,8 @@ impl SheetInstance {
     /// Checks the instance can be solved: positive sizes, every item on a sheet.
     pub fn validate(&self) -> Result<(), PackingError> {
         let inner = self.inner();
-        if self.length <= 0 || self.width <= 0 || self.kerf < 0 || self.trim < 0 || inner.l <= 0 || inner.w <= 0 {
+        let stages_ok = self.stages.is_none_or(|n| n >= 2);
+        if self.length <= 0 || self.width <= 0 || self.kerf < 0 || self.trim < 0 || inner.l <= 0 || inner.w <= 0 || !stages_ok {
             return Err(PackingError::InvalidStock);
         }
         for (i, item) in self.items.iter().enumerate() {
@@ -297,6 +346,67 @@ pub fn greedy(instance: &SheetInstance, order: Order, choice: Choice, split: Spl
     Ok(pack(instance, &pieces(instance, order), choice, split, usize::MAX).expect("no limit on the sheets"))
 }
 
+/// A free node of a sheet being laid out, with the series of cuts that made it: its way and
+/// its stage (`None` for a sheet's root).
+#[derive(Clone, Copy)]
+struct Slot {
+    node: usize,
+    series: Option<(bool, u32)>,
+}
+
+/// How a piece goes into a slot: the stages of its two series of cuts — the strip off the slot,
+/// then the piece off the strip —, each if it cuts anything.
+#[derive(Clone, Copy)]
+struct Layout {
+    across_length: bool,
+    first: Option<u32>,
+    second: Option<u32>,
+}
+
+impl SheetInstance {
+    /// The last stage, recuts aside.
+    fn last_stage(&self) -> u32 {
+        self.stages.unwrap_or(u32::MAX / 2)
+    }
+
+    /// The stage of a series of cuts along `x` (or `y`) in `slot`: on with the series that made
+    /// the slot if it runs the same way, else the next stage.
+    fn stage_in(&self, slot: Slot, along_x: bool) -> u32 {
+        match slot.series {
+            None => self.first_cuts.root_stage(along_x),
+            Some((way, stage)) => {
+                if way == along_x {
+                    stage
+                } else {
+                    stage + 1
+                }
+            }
+        }
+    }
+
+    /// An `l × w` piece in the corner of `slot` (rectangle `rect`), cut across the length first
+    /// or across the width; `None` if that needs more stages than allowed. The second series
+    /// may be one stage past the last: a recut, its rest then waste.
+    fn layout(&self, slot: Slot, rect: &Rect, l: Length, w: Length, across_length: bool) -> Option<Layout> {
+        // Across the length, the strip is cut along y first, then the piece along x.
+        let (first_way, first_cuts) = if across_length { (false, w < rect.w) } else { (true, l < rect.l) };
+        let second_cuts = if across_length { l < rect.l } else { w < rect.w };
+        let first = first_cuts.then(|| self.stage_in(slot, first_way));
+        let second = second_cuts.then(|| match first {
+            Some(stage) => stage + 1,
+            None => self.stage_in(slot, !first_way),
+        });
+        let last = self.last_stage();
+        if first.is_some_and(|s| s > last) || second.is_some_and(|s| s > last + 1) {
+            return None;
+        }
+        Some(Layout { across_length, first, second })
+    }
+}
+
+/// Where a piece may go: its score, the sheet, the free slot's place, turned or not, how.
+type Candidate = ((Length, Length), usize, usize, bool, Layout);
+
 /// The greedy on the pieces of `sequence`, in its order; `None` when they need more than
 /// `most` sheets.
 pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice, split: Split, most: usize) -> Option<SheetPlan> {
@@ -304,49 +414,11 @@ pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice,
     let mut tree = Tree { nodes: Vec::with_capacity(4 * sequence.len() + 1) };
     let mut roots: Vec<usize> = Vec::new();
     // Each sheet's free nodes.
-    let mut free: Vec<Vec<usize>> = Vec::new();
-    for &item in sequence {
-        let spec = &instance.items[item];
-        // The best (score, sheet, free node's place, turned) over the sheets opened.
-        let mut best: Option<((Length, Length), usize, usize, bool)> = None;
-        for (s, nodes) in free.iter().enumerate() {
-            for (f, &n) in nodes.iter().enumerate() {
-                let rect = &tree.nodes[n].rect;
-                for turned in spec.orientations() {
-                    let (l, w) = spec.size(turned);
-                    if l <= rect.l && w <= rect.w {
-                        let score = score(choice, rect, l, w);
-                        if best.is_none_or(|b| score < b.0) {
-                            best = Some((score, s, f, turned));
-                        }
-                    }
-                }
-            }
-        }
-        let (s, f, turned) = match best {
-            Some((_, s, f, turned)) => (s, f, turned),
-            None => {
-                if free.len() >= most {
-                    return None;
-                }
-                let rect = instance.inner();
-                let turned = spec
-                    .orientations()
-                    .filter(|&t| instance.fits(spec.size(t)))
-                    .min_by_key(|&t| {
-                        let (l, w) = spec.size(t);
-                        score(choice, &rect, l, w)
-                    })
-                    .expect("validated: the item fits a sheet");
-                roots.push(tree.add(rect));
-                free.push(vec![*roots.last().expect("just pushed")]);
-                (free.len() - 1, 0, turned)
-            }
-        };
-        let n = free[s].swap_remove(f);
-        let rect = tree.nodes[n].rect;
-        let (l, w) = spec.size(turned);
-        let across_length = match split {
+    let mut free: Vec<Vec<Slot>> = Vec::new();
+    // The layout `split` prefers for an `l × w` piece in a slot, else the other way, if either
+    // keeps within the stages.
+    let lay = |slot: Slot, rect: &Rect, l: Length, w: Length| -> Option<Layout> {
+        let preferred = match split {
             Split::ShorterLeftover => rect.l - l <= rect.w - w,
             Split::LongerLeftover => rect.l - l > rect.w - w,
             Split::MinimizeArea => l as i128 * (rect.w - w) as i128 > (rect.l - l) as i128 * w as i128,
@@ -354,23 +426,71 @@ pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice,
             Split::ShorterAxis => rect.l <= rect.w,
             Split::LongerAxis => rect.l > rect.w,
         };
+        instance.layout(slot, rect, l, w, preferred).or_else(|| instance.layout(slot, rect, l, w, !preferred))
+    };
+    for &item in sequence {
+        let spec = &instance.items[item];
+        // The best (score, sheet, free slot's place, turned, layout) over the sheets opened.
+        let mut best: Option<Candidate> = None;
+        for (s, slots) in free.iter().enumerate() {
+            for (f, &slot) in slots.iter().enumerate() {
+                let rect = &tree.nodes[slot.node].rect;
+                for turned in spec.orientations() {
+                    let (l, w) = spec.size(turned);
+                    if l <= rect.l && w <= rect.w {
+                        let score = score(choice, rect, l, w);
+                        if best.as_ref().is_none_or(|b| score < b.0)
+                            && let Some(layout) = lay(slot, rect, l, w)
+                        {
+                            best = Some((score, s, f, turned, layout));
+                        }
+                    }
+                }
+            }
+        }
+        let (s, f, turned, layout) = match best {
+            Some((_, s, f, turned, layout)) => (s, f, turned, layout),
+            None => {
+                if free.len() >= most {
+                    return None;
+                }
+                let rect = instance.inner();
+                let root = Slot { node: tree.add(rect), series: None };
+                let (turned, layout) = spec
+                    .orientations()
+                    .filter(|&t| instance.fits(spec.size(t)))
+                    .filter_map(|t| {
+                        let (l, w) = spec.size(t);
+                        lay(root, &rect, l, w).map(|layout| (score(choice, &rect, l, w), t, layout))
+                    })
+                    .min_by_key(|&(score, ..)| score)
+                    .map(|(_, t, layout)| (t, layout))
+                    .expect("validated: a piece fits a sheet within two stages and a recut");
+                roots.push(root.node);
+                free.push(vec![root]);
+                (free.len() - 1, 0, turned, layout)
+            }
+        };
+        let slot = free[s].swap_remove(f);
+        let (l, w) = spec.size(turned);
         // Across the length: first the strip as wide as the piece over the whole length, then
         // the piece off the strip; across the width, the other way round.
-        let (piece, rests) = if across_length {
-            let (strip, beyond_y) = tree.divide(n, false, w, kerf);
-            let (piece, beyond_x) = tree.divide(strip, true, l, kerf);
-            (piece, [beyond_y, beyond_x])
-        } else {
-            let (strip, beyond_x) = tree.divide(n, true, l, kerf);
-            let (piece, beyond_y) = tree.divide(strip, false, w, kerf);
-            (piece, [beyond_x, beyond_y])
-        };
+        let first_way = !layout.across_length;
+        let (strip, first_rest) = tree.divide(slot.node, first_way, if first_way { l } else { w }, kerf);
+        let (piece, second_rest) = tree.divide(strip, !first_way, if first_way { w } else { l }, kerf);
         tree.nodes[piece].content = Building::Piece { item, turned };
-        free[s].extend(rests.into_iter().flatten());
+        if let (Some(rest), Some(stage)) = (first_rest, layout.first) {
+            free[s].push(Slot { node: rest, series: Some((first_way, stage)) });
+        }
+        // Past the last stage, a recut's rest is waste.
+        if let (Some(rest), Some(stage)) = (second_rest, layout.second)
+            && stage <= instance.last_stage()
+        {
+            free[s].push(Slot { node: rest, series: Some((!first_way, stage)) });
+        }
     }
     Some(SheetPlan { sheets: roots.iter().map(|&root| tree.cut(root)).collect() })
 }
-
 fn score(choice: Choice, rect: &Rect, l: Length, w: Length) -> (Length, Length) {
     let (dl, dw) = (rect.l - l, rect.w - w);
     match choice {
@@ -469,7 +589,7 @@ pub fn check(instance: &SheetInstance, plan: &SheetPlan) -> Result<(), PackingEr
         if (sheet.x, sheet.y, sheet.length, sheet.width) != (inner.x, inner.y, inner.l, inner.w) {
             return Err(PackingError::NotSeparable { bin: s });
         }
-        check_cut(instance, sheet, s, &mut placed)?;
+        check_cut(instance, sheet, None, s, &mut placed)?;
     }
     for (i, item) in instance.items.iter().enumerate() {
         if placed[i] != u64::from(item.copies) {
@@ -479,7 +599,8 @@ pub fn check(instance: &SheetInstance, plan: &SheetPlan) -> Result<(), PackingEr
     Ok(())
 }
 
-fn check_cut(instance: &SheetInstance, cut: &Cut, bin: usize, placed: &mut [u64]) -> Result<(), PackingError> {
+/// `series`: the way and stage of the series of cuts `cut` is a part of, `None` for a root.
+fn check_cut(instance: &SheetInstance, cut: &Cut, series: Option<(bool, u32)>, bin: usize, placed: &mut [u64]) -> Result<(), PackingError> {
     match &cut.content {
         Content::Piece { item, turned } => {
             let spec = instance.items.get(*item).ok_or(PackingError::UnknownItem(*item))?;
@@ -490,6 +611,24 @@ fn check_cut(instance: &SheetInstance, cut: &Cut, bin: usize, placed: &mut [u64]
         }
         Content::Offcut => {}
         Content::Split { along_x, parts } => {
+            let stage = match series {
+                None => instance.first_cuts.root_stage(*along_x),
+                Some((way, stage)) => {
+                    if way == *along_x {
+                        stage
+                    } else {
+                        stage + 1
+                    }
+                }
+            };
+            // One stage past the last, only a recut: a piece and its waste.
+            let recut = matches!(parts.first(), Some(Cut { content: Content::Piece { .. }, .. }))
+                && parts.len() <= 2
+                && parts.get(1).is_none_or(|p| p.content == Content::Offcut);
+            let last = instance.last_stage();
+            if stage > last + 1 || (stage == last + 1 && !recut) {
+                return Err(PackingError::TooManyStages { bin });
+            }
             // (start, size) along the split, then across it.
             let along = |c: &Cut| if *along_x { (c.x, c.length) } else { (c.y, c.width) };
             let across = |c: &Cut| if *along_x { (c.y, c.width) } else { (c.x, c.length) };
@@ -502,7 +641,7 @@ fn check_cut(instance: &SheetInstance, cut: &Cut, bin: usize, placed: &mut [u64]
                     return Err(PackingError::NotSeparable { bin });
                 }
                 next = s + l + instance.kerf;
-                check_cut(instance, part, bin, placed)?;
+                check_cut(instance, part, Some((*along_x, stage)), bin, placed)?;
             }
             if parts.is_empty() {
                 return Err(PackingError::NotSeparable { bin });
@@ -522,6 +661,8 @@ mod tests {
             width,
             kerf,
             trim: 0,
+            stages: None,
+            first_cuts: FirstCuts::Any,
             items: items.iter().map(|&(length, width, copies, rotate)| SheetItem { length, width, copies, rotate }).collect(),
         }
     }
@@ -595,6 +736,120 @@ mod tests {
         let item = plan.sheets[0].take_piece(1);
         assert_eq!(item, Some(0));
         assert_eq!(plan.sheets[0].placements().len(), 2);
+        // The last pieces taken, no cut is left.
+        plan.sheets[0].take_piece(0);
+        plan.sheets[0].take_piece(0);
+        assert_eq!(plan.sheets[0].content, Content::Offcut);
+    }
+
+    #[test]
+    fn stages_bound_the_tree() {
+        // A sheet 100 × 100, pieces cut in strips across the width (stage 1), then along each
+        // strip (stage 2), then one piece split across (stage 3).
+        let inst = |stages| SheetInstance {
+            stages,
+            first_cuts: FirstCuts::AcrossWidth,
+            ..instance(100, 100, 0, &[(50, 50, 2, false), (50, 25, 2, false)])
+        };
+        let piece = |x, y, l, w, item| leaf(x, y, l, w, Content::Piece { item, turned: false });
+        let split = |x, y, l, w, along_x, parts| leaf(x, y, l, w, Content::Split { along_x, parts });
+        let three = SheetPlan {
+            sheets: vec![split(
+                0,
+                0,
+                100,
+                100,
+                false,
+                vec![
+                    split(0, 0, 100, 50, true, vec![piece(0, 0, 50, 50, 0), piece(50, 0, 50, 50, 0)]),
+                    split(
+                        0,
+                        50,
+                        100,
+                        50,
+                        true,
+                        vec![
+                            split(0, 50, 50, 50, false, vec![piece(0, 50, 50, 25, 1), piece(0, 75, 50, 25, 1)]),
+                            leaf(50, 50, 50, 50, Content::Offcut),
+                        ],
+                    ),
+                ],
+            )],
+        };
+        check(&inst(Some(3)), &three).unwrap();
+        check(&inst(None), &three).unwrap();
+        // Two stages: the last split is a third stage, and not a recut (two pieces).
+        assert_eq!(check(&inst(Some(2)), &three), Err(PackingError::TooManyStages { bin: 0 }));
+        // The first cuts across the length instead: every stage one later.
+        let other_way = SheetInstance { first_cuts: FirstCuts::AcrossLength, ..inst(Some(3)) };
+        assert_eq!(check(&other_way, &three), Err(PackingError::TooManyStages { bin: 0 }));
+    }
+
+    #[test]
+    fn a_recut_frees_a_piece_past_the_last_stage() {
+        // Two stages: a strip 100 × 40 across the width, a piece 30 × 40 off it, then the piece
+        // 30 × 25 freed from its waste by a third, last cut.
+        let inst = SheetInstance { stages: Some(2), first_cuts: FirstCuts::AcrossWidth, ..instance(100, 100, 0, &[(30, 25, 1, false)]) };
+        let recut = |rest: Content| SheetPlan {
+            sheets: vec![leaf(
+                0,
+                0,
+                100,
+                100,
+                Content::Split {
+                    along_x: false,
+                    parts: vec![
+                        leaf(
+                            0,
+                            0,
+                            100,
+                            40,
+                            Content::Split {
+                                along_x: true,
+                                parts: vec![
+                                    leaf(
+                                        0,
+                                        0,
+                                        30,
+                                        40,
+                                        Content::Split {
+                                            along_x: false,
+                                            parts: vec![
+                                                leaf(0, 0, 30, 25, Content::Piece { item: 0, turned: false }),
+                                                leaf(0, 25, 30, 15, rest),
+                                            ],
+                                        },
+                                    ),
+                                    leaf(30, 0, 70, 40, Content::Offcut),
+                                ],
+                            },
+                        ),
+                        leaf(0, 40, 100, 60, Content::Offcut),
+                    ],
+                },
+            )],
+        };
+        check(&inst, &recut(Content::Offcut)).unwrap();
+        // Past the last stage, the rest may not be cut again.
+        let cut_again = Content::Split { along_x: true, parts: vec![leaf(0, 25, 10, 15, Content::Offcut)] };
+        assert_eq!(check(&inst, &recut(cut_again)), Err(PackingError::TooManyStages { bin: 0 }));
+    }
+
+    #[test]
+    fn random_staged_instances_give_valid_plans() {
+        let mut rng = crate::rng::Rng(13);
+        for _ in 0..100 {
+            let (length, width) = (rng.range(50, 300), rng.range(50, 300));
+            let items: Vec<_> = (0..rng.range(1, 20))
+                .map(|_| (rng.range(1, length), rng.range(1, width), rng.range(1, 4) as u32, rng.range(0, 1) == 1))
+                .collect();
+            let first_cuts = [FirstCuts::Any, FirstCuts::AcrossLength, FirstCuts::AcrossWidth][rng.range(0, 2) as usize];
+            let stages = Some(rng.range(2, 4) as u32);
+            let inst = SheetInstance { stages, first_cuts, ..instance(length, width, rng.range(0, 3), &items) };
+            let plan = solve(&inst).unwrap();
+            check(&inst, &plan).unwrap();
+            assert!(plan.sheets.len() as u64 >= lower_bound(&inst));
+        }
     }
 
     #[test]

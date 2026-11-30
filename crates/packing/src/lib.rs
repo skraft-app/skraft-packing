@@ -28,6 +28,9 @@ pub enum PackingError {
     /// The pieces of a bin overlap, or are closer than the kerf, or (sheets) cannot be cut
     /// apart by guillotine cuts.
     NotSeparable { bin: usize },
+    /// A sheet's tree has more stages of cuts than allowed, or a cut past the last stage that
+    /// is not a recut.
+    TooManyStages { bin: usize },
     /// A piece names an item the instance does not have.
     UnknownItem(usize),
 }

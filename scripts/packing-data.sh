@@ -7,7 +7,8 @@
 #   onedimensional/   bars: Falkenauer, Scholl, Schwerin, Wäscher, Gschwind (PackingSolver's
 #                     archive, its SHA-256 checked) and Gschwind's best known values
 #   rectangle/        sheets: Berkey and Wang, Martello and Vigo, with the best known values
-#                     of guillotine bin packing, turned (UR) or not (UO)
+#                     of guillotine bin packing, turned (UR, 3NHR) or not (UO, 3NHO), in
+#                     unlimited stages (U) or three (3N)
 #
 # Both come from PackingSolver (github.com/fontanf/packingsolver), pinned to one commit and one
 # archive. The instances are not in Skraft's repository: they are the literature's, gathered by
@@ -29,6 +30,7 @@ git -C "$work/repo" remote add origin https://github.com/fontanf/packingsolver.g
 git -C "$work/repo" sparse-checkout set --no-cone \
   /data/rectangle/berkey1987/ /data/rectangle/martello1998/ \
   /data/rectangle/data_bin_packing_uo.csv /data/rectangle/data_bin_packing_ur.csv \
+  /data/rectangle/data_bin_packing_3nho.csv /data/rectangle/data_bin_packing_3nhr.csv \
   /data/onedimensional/data_gschwind2016.csv
 git -C "$work/repo" fetch -q --depth 1 --filter=blob:none origin "$commit"
 git -C "$work/repo" checkout -q FETCH_HEAD
