@@ -129,8 +129,8 @@ fn main() -> ExitCode {
 
     let mut rows = String::from("set,instance,best_known,bound,ours,millis\n");
     println!(
-        "{:<22} {:>5} {:>5} {:>5} {:>5} {:>5} {:>7} {:>9} {:>8} {:>8}",
-        "set", "n", "ref", "=ref", "+1", "+2…", "extra", "extra %", "mean ms", "max ms"
+        "{:<22} {:>5} {:>5} {:>5} {:>5} {:>5} {:>7} {:>9} {:>6} {:>8} {:>8}",
+        "set", "n", "ref", "=ref", "+1", "+2…", "extra", "extra %", "lb=ref", "mean ms", "max ms"
     );
     for set in SETS.iter().filter(|s| wanted.is_empty() || wanted.iter().any(|w| w == s.name)) {
         let runs = match run_set(&data, set, &options) {
@@ -172,10 +172,12 @@ fn print_summary(name: &str, runs: &[Run]) {
     let more = runs.iter().filter(|r| gap(r) >= 2).count();
     let extra: u64 = runs.iter().map(gap).sum();
     let total: u64 = runs.iter().map(Run::reference).sum();
+    // How many references the bound reaches: those plans are proven optimal.
+    let proven = runs.iter().filter(|r| r.bound >= r.reference()).count();
     let mean = runs.iter().map(|r| r.millis).sum::<f64>() / n.max(1) as f64;
     let max = runs.iter().map(|r| r.millis).fold(0.0, f64::max);
     println!(
-        "{name:<22} {n:>5} {reference:>5} {equal:>5} {one:>5} {more:>5} {extra:>7} {:>8.2}% {mean:>8.2} {max:>8.2}",
+        "{name:<22} {n:>5} {reference:>5} {equal:>5} {one:>5} {more:>5} {extra:>7} {:>8.2}% {proven:>6} {mean:>8.2} {max:>8.2}",
         100.0 * extra as f64 / total.max(1) as f64
     );
 }

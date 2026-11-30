@@ -4,6 +4,7 @@
 //! `x` runs along the sheet's length, `y` along its width. A part may be turned a quarter turn
 //! when its grain allows it (`SheetItem::rotate`).
 
+mod bound;
 mod ruin;
 
 use crate::{Length, PackingError};
@@ -86,24 +87,10 @@ impl SheetInstance {
     }
 }
 
-/// The fewest sheets any plan needs: the better of the area bound (sizes grown by the kerf)
-/// and the count of pieces too large, both ways, to share a sheet with one another.
+/// The fewest sheets any plan needs: the best of Martello and Vigo's projections and L2, and
+/// of the area bounds through Fekete and Schepers' dual feasible functions (`sheet/bound.rs`).
 pub fn lower_bound(instance: &SheetInstance) -> u64 {
-    let k = instance.kerf;
-    let sheet = (instance.length + k) as i128 * (instance.width + k) as i128;
-    let mut area = 0i128;
-    let mut large = 0u64;
-    for item in instance.items.iter().filter(|item| item.copies > 0) {
-        area += (item.length + k) as i128 * (item.width + k) as i128 * i128::from(item.copies);
-        let alone = item.orientations().all(|turned| {
-            let (l, w) = item.size(turned);
-            2 * l > instance.length - k && 2 * w > instance.width - k
-        });
-        if alone {
-            large += u64::from(item.copies);
-        }
-    }
-    (((area + sheet - 1) / sheet) as u64).max(large)
+    bound::lower_bound(instance)
 }
 
 /// The order the greedy places the pieces in, largest first by this measure.

@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
 ---
 
 # Cutting plans
@@ -87,8 +87,18 @@ turned a quarter turn only when `rotate` allows it, which is how the grain is re
 - **The search counts its work rather than time it** (`SheetSettings`: pieces laid in all).
   With no clock and a fixed seed, a run always gives the same plan. The lower bound is weak,
   so a plan already optimal but above the bound spends the whole budget.
-- **Lower bound**: the better of the area bound (sizes grown by the kerf) and the count of
-  pieces too large, both ways and in any allowed orientation, to share a sheet with each other.
+- **Lower bound** (`sheet/bound.rs`): the best of three classic bounds, all in integers. Each is
+  valid with the kerf, every size grown by it, the sheet's too. A piece that may turn counts in
+  a class only if it belongs there either way.
+  - **Projections** (Martello and Vigo's L1): pieces taller than half the sheet cannot be one
+    above the other, so their lengths are bars to cut (the bars' L2); the same across.
+  - **L2(p, q)** (Martello and Vigo), the best over `p` and `q` among the pieces' sizes. Pieces
+    nearly as large as the sheet both ways take a sheet alone, and those larger than half both
+    ways one each. The other pieces, at least `p` long and `q` wide, fill what the latter leave,
+    then whole sheets.
+  - **Dual feasible functions** (Fekete and Schepers): the area bound on the sizes mapped by one
+    function per direction (the identity, `u^(k)` for `k` up to 20, `U^(ε)` for each piece size
+    up to half the sheet), the best pair. These functions keep every feasible layout feasible.
 
 ### The checker
 
@@ -122,7 +132,8 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   known best.
 - **Per set, the bench prints** the number of instances, how many reach the reference, how many
   miss it by one bin and by two or more, the bins in excess (in all, and as a share of the
-  reference's), and the mean and maximum time. It also writes one row per instance to
+  reference's), how many references the lower bound reaches (`lb=ref`: there, a plan at the
+  reference is proven optimal), and the mean and maximum time. It also writes one row per instance to
   `target/packing-bench/results.csv`. A plan that is not valid fails the run.
 - **Options**: `--first <n>` runs only the first `n` instances of each set. `--passes`,
   `--pattern-nodes`, `--budget` and `--local-budget` set the bars' searches, `--sheet-budget`
