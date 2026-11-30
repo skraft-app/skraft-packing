@@ -84,9 +84,11 @@ turned a quarter turn only when `rotate` allows it, which is how the grain is re
      sheet is opened when none takes the piece. An attempt is kept when it uses no more sheets
      and leaves its least filled sheet no fuller. The waste gathers on one sheet until that
      sheet is freed.
-- **The search counts its work rather than time it** (`SheetSettings`: pieces laid in all).
-  With no clock and a fixed seed, a run always gives the same plan. The lower bound is weak,
-  so a plan already optimal but above the bound spends the whole budget.
+- **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
+  (5 million), and attempts in a row without progress (10 000). Progress means a sheet fewer,
+  or the least filled sheet emptier; an attempt accepted on a tie does not count. With no clock
+  and a fixed seed, a run always gives the same plan. A plan already optimal but above the
+  lower bound searches until one of these limits.
 - **Lower bound** (`sheet/bound.rs`): the best of three classic bounds, all in integers. Each is
   valid with the kerf, every size grown by it, the sheet's too. A piece that may turn counts in
   a class only if it belongs there either way.
@@ -137,6 +139,6 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   `target/packing-bench/results.csv`. A plan that is not valid fails the run.
 - **Options**: `--first <n>` runs only the first `n` instances of each set. `--passes`,
   `--pattern-nodes`, `--budget` and `--local-budget` set the bars' searches, `--sheet-budget`
-  the sheets'.
+  and `--sheet-stall` the sheets'.
 - `skraft-packing` is built at `opt-level = 3` in the dev profile as well, so the bench's times
   mean something without a release build.

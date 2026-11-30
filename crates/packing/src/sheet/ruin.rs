@@ -40,7 +40,8 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
     let mut rng = Rng(settings.seed | 1);
     let mut spent = 0u64;
 
-    while spent < settings.budget && best.sheets.len() as u64 > bound {
+    let mut stalled = 0u32;
+    while spent < settings.budget && stalled < settings.stall && best.sheets.len() as u64 > bound {
         let mut attempt = current.clone();
         // Ruin: the least filled sheet, and a few pieces at random.
         let least = (0..attempt.len()).min_by_key(|&s| attempt[s].area).expect("a plan has a sheet");
@@ -88,7 +89,9 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
         }
 
         let key = |sheets: &[Sheet]| (sheets.len(), sheets.iter().map(|s| s.area).min().unwrap_or(0));
-        if key(&attempt) <= key(&current) {
+        let (new, old) = (key(&attempt), key(&current));
+        stalled = if new < old { 0 } else { stalled + 1 };
+        if new <= old {
             current = attempt;
             if current.len() < best.sheets.len() {
                 best = SheetPlan { sheets: current.iter().map(|s| s.placements.clone()).collect() };

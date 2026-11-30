@@ -256,12 +256,15 @@ fn pieces(instance: &SheetInstance, order: Order) -> Vec<usize> {
 pub struct SheetSettings {
     /// Pieces the ruin and recreate may lay, all its attempts together.
     pub budget: u64,
+    /// Attempts in a row without progress — neither a sheet fewer nor the least filled sheet
+    /// emptier — after which the search stops.
+    pub stall: u32,
     pub seed: u64,
 }
 
 impl Default for SheetSettings {
     fn default() -> Self {
-        SheetSettings { budget: 5_000_000, seed: 0x5eed }
+        SheetSettings { budget: 5_000_000, stall: 10_000, seed: 0x5eed }
     }
 }
 
