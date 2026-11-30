@@ -147,7 +147,12 @@ which is how the grain is respected.
      beside a piece narrower than its stack, past a strip's stacks, past the strips — are each
      filled again by strips either way, their own wastes in turn, two levels deep (only the
      pattern chosen: filling every candidate took the budget the passes need). The values are corrected
-     as for bars, a sheet's cost charged to its pieces by area raised to the power. A pass that
+     as for bars, a sheet's cost charged to its pieces by area raised to a power. The first ten
+     passes sweep the power from 1 to 2, the later ones draw it around the power of the best
+     plan (± 0.15). **Why**: with pieces a few to a sheet, a power near 1 leaves the largest for
+     the end, when the small ones that would fill around them have run out (sheets half empty
+     by the dozen); a higher power lays them first. How high pays depends on the cut list: 2
+     suits Cintra's, 1.25 Imahori's. A pass that
      cannot beat the best plan is given up (`fractional`). Settings: `svc_passes` (50),
      `svc_budget` (20 million knapsack nodes).
   3. **Ruin and recreate** (after Schrimpf et al. and Christiaens and Vanden Berghe,

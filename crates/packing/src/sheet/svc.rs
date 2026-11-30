@@ -104,6 +104,14 @@ struct Pattern {
     counts: Vec<u64>,
 }
 
+/// The passes sweeping the power from 1 to `TOP_POWER`: the larger pieces charged more, so laid
+/// first, before the small ones that would fill around them run out — how much more depends on
+/// the cut list (docs/model/packing.md#sheets).
+const SWEEP: u32 = 10;
+const TOP_POWER: f64 = 2.0;
+/// How far from the best plan's power the later passes draw theirs.
+const JITTER: f64 = 0.3;
+
 /// The best plan of at most `svc_passes` passes — the cheapest, then the one keeping most —, or
 /// `None` if none beats `best`. Stops at `bound` when there is nothing to keep, or once the
 /// knapsacks have visited `svc_budget` nodes.
@@ -133,11 +141,19 @@ pub(super) fn sequential_value_correction(
     let mut best_plan: Option<SheetPlan> = None;
     let mut spent = 0u64;
 
-    for _ in 0..settings.svc_passes {
+    // The power a sheet's cost is charged to its pieces by: swept over the first passes, then
+    // drawn around the one of the best plan.
+    let sweep = SWEEP.min(settings.svc_passes);
+    let mut best_power = 1.0;
+    for pass in 0..settings.svc_passes {
         if spent >= settings.svc_budget {
             break;
         }
-        let power = 1.0 + 0.15 * rng.unit();
+        let power = if pass < sweep {
+            1.0 + (TOP_POWER - 1.0) * f64::from(pass) / f64::from(sweep.max(2) - 1)
+        } else {
+            (best_power + JITTER * (rng.unit() - 0.5)).max(1.0)
+        };
         let mut weights: Vec<f64> = demand.iter().map(|&d| d as f64).collect();
         let mut left_demand = demand.clone();
         let mut left_stock = instance.copies();
@@ -192,6 +208,7 @@ pub(super) fn sequential_value_correction(
         if cost < best_cost || (cost == best_cost && kept > best_kept) {
             (best_cost, best_kept) = (cost, kept);
             best_plan = Some(plan);
+            best_power = power;
             if best_cost <= bound && instance.keep.is_none() {
                 break;
             }
