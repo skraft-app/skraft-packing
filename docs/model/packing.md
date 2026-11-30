@@ -132,7 +132,10 @@ which is how the grain is respected.
      bars' method with sheet patterns, for cut lists of few kinds and many pieces, where
      hundreds of sheets repeat a few layouts. A pattern is one sheet cut into strips across it
      (stage 1), then each strip into stacks (stage 2). From three stages, a stack is a pile of
-     pieces of one kind (stage 3); in two, it holds one piece, freed from its waste by a recut.
+     pieces of one kind (stage 3), topped up, in the depth it leaves, by the most valuable mix
+     of narrower pieces (a knapsack across the strip), each freed from its waste by a recut; in
+     two, it holds one piece, freed by a recut. A kind two stacks of a strip share is cut down
+     to the pieces left.
      The first stage's cuts run the way `first_cuts` sets, or both are tried. A strip of a given
      depth is filled by the bounded knapsack of stacks (`knapsack`, shared with the bars), and
      is only as deep as its deepest stack. The strips are chosen two ways, the more valuable

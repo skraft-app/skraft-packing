@@ -3,8 +3,8 @@
 //! (docs/model/packing.md#sheets).
 //!
 //! A pattern is one sheet cut into strips across it (stage 1), each strip into stacks
-//! (stage 2), each stack a pile of pieces of one kind (stage 3; one piece in two stages, freed
-//! from its waste by a recut). Each strip is filled by a bounded knapsack of stacks; the strips
+//! (stage 2), each stack a pile of pieces of one kind topped up with narrower ones (stage 3;
+//! one piece in two stages), a piece narrower than its stack freed from its waste by a recut. Each strip is filled by a bounded knapsack of stacks; the strips
 //! are chosen one at a time, the one giving the most value per depth, or at once by a knapsack
 //! over the depths, whichever pattern is worth more. A pattern is used as many times as the
 //! demand and the stock allow; the values are corrected from pass to pass as for bars.
@@ -55,9 +55,17 @@ pub(super) fn worth_it(instance: &SheetInstance) -> bool {
     instance.number_of_pieces() >= 2 * kinds(instance).len() as u64
 }
 
-/// A stack: `count` pieces of a kind, one past the other across the strip.
+/// A stack: piles of pieces one past the other across the strip, each pile `count` pieces of
+/// a kind; a piece narrower than the stack is freed from its waste by a recut.
 #[derive(Clone)]
 struct Stack {
+    /// Along the strip.
+    width: Length,
+    piles: Vec<Pile>,
+}
+
+#[derive(Clone)]
+struct Pile {
     kind: usize,
     turned: bool,
     count: u64,
@@ -224,56 +232,111 @@ impl Frame<'_> {
 
     /// The most valuable strip at most `h` deep from the pieces `left`, brought down to its
     /// deepest stack: the strip, the pieces it takes of each kind, its value.
+    ///
+    /// The stacks worth trying: per kind, its best pile; with piles, per width, the most
+    /// valuable mix of the pieces no wider (a knapsack across the strip). A knapsack along the
+    /// strip chooses among them; a kind two stacks share is then cut down to what is left.
     fn strip(&self, h: Length, left: &[u64], spent: &mut u64) -> Option<(Strip, Vec<u64>, f64)> {
         let (kinds, kerf) = (self.kinds, self.kerf);
-        // Per kind, its best stack in a strip this deep.
-        let stacks: Vec<Option<Stack>> = (0..kinds.len())
-            .map(|j| {
-                (left[j] > 0)
-                    .then(|| {
-                        kinds[j]
-                            .orientations()
-                            .filter_map(|o| {
-                                let (a, c) = in_strip(&kinds[j], o, self.along_y);
-                                (a <= self.length && c <= h).then(|| {
-                                    let count = if self.piles { ((h + kerf) / (c + kerf)) as u64 } else { 1 }.min(left[j]);
-                                    (count as f64 * self.values[j] / (a + kerf) as f64, Stack { kind: j, turned: o, count })
-                                })
-                            })
-                            .max_by(|x, y| x.0.total_cmp(&y.0))
-                            .map(|(_, s)| s)
+        let mut stacks: Vec<Stack> = Vec::new();
+        for j in (0..kinds.len()).filter(|&j| left[j] > 0) {
+            let best = kinds[j]
+                .orientations()
+                .filter_map(|o| {
+                    let (a, c) = in_strip(&kinds[j], o, self.along_y);
+                    (a <= self.length && c <= h).then(|| {
+                        let count = if self.piles { ((h + kerf) / (c + kerf)) as u64 } else { 1 }.min(left[j]);
+                        (
+                            count as f64 * self.values[j] / (a + kerf) as f64,
+                            Stack { width: a, piles: vec![Pile { kind: j, turned: o, count }] },
+                        )
                     })
-                    .flatten()
-            })
-            .collect();
-        let lengths: Vec<Length> =
-            stacks.iter().map(|s| s.as_ref().map_or(1, |s| in_strip(&kinds[s.kind], s.turned, self.along_y).0 + kerf)).collect();
-        let stack_values: Vec<f64> = stacks.iter().map(|s| s.as_ref().map_or(0.0, |s| s.count as f64 * self.values[s.kind])).collect();
-        let most: Vec<u64> = stacks.iter().map(|s| s.as_ref().map_or(0, |s| left[s.kind] / s.count)).collect();
+                })
+                .max_by(|x, y| x.0.total_cmp(&y.0));
+            stacks.extend(best.map(|(_, s)| s));
+        }
+        if self.piles {
+            let topped: Vec<Stack> = stacks.iter().filter_map(|s| self.topped(s, h, left, spent)).collect();
+            stacks.extend(topped);
+        }
+        let value_of = |s: &Stack| s.piles.iter().map(|p| p.count as f64 * self.values[p.kind]).sum::<f64>();
+        let lengths: Vec<Length> = stacks.iter().map(|s| s.width + kerf).collect();
+        let stack_values: Vec<f64> = stacks.iter().map(value_of).collect();
+        let most: Vec<u64> = stacks.iter().map(|s| s.piles.iter().map(|p| left[p.kind] / p.count).min().unwrap_or(0)).collect();
         let (counts, value, nodes) = knapsack::solve(&lengths, &stack_values, &most, self.length + kerf, 20_000);
         *spent += u64::from(nodes);
         if value <= 0.0 {
             return None;
         }
-        let chosen: Vec<Stack> = stacks
-            .iter()
-            .zip(&counts)
-            .filter_map(|(s, &n)| s.as_ref().map(|s| std::iter::repeat_n(s.clone(), n as usize)))
-            .flatten()
-            .collect();
+        // The densest first, each cut down to the pieces left.
+        let mut order: Vec<usize> = (0..stacks.len()).filter(|&s| counts[s] > 0).collect();
+        order.sort_by(|&a, &b| (stack_values[b] / lengths[b] as f64).total_cmp(&(stack_values[a] / lengths[a] as f64)));
+        let mut rest = left.to_vec();
+        let mut chosen: Vec<Stack> = Vec::new();
+        for s in order {
+            for _ in 0..counts[s] {
+                let mut stack = stacks[s].clone();
+                for pile in &mut stack.piles {
+                    pile.count = pile.count.min(rest[pile.kind]);
+                    rest[pile.kind] -= pile.count;
+                }
+                stack.piles.retain(|p| p.count > 0);
+                if let Some(width) = stack.piles.iter().map(|p| in_strip(&kinds[p.kind], p.turned, self.along_y).0).max() {
+                    stack.width = width;
+                    chosen.push(stack);
+                }
+            }
+        }
+        if chosen.is_empty() {
+            return None;
+        }
         let deep = chosen
             .iter()
             .map(|s| {
-                let c = in_strip(&kinds[s.kind], s.turned, self.along_y).1;
-                s.count as Length * (c + kerf) - kerf
+                s.piles.iter().map(|p| p.count as Length * (in_strip(&kinds[p.kind], p.turned, self.along_y).1 + kerf)).sum::<Length>()
+                    - kerf
             })
             .max()
             .unwrap_or(h);
-        let mut taken = vec![0u64; kinds.len()];
-        for s in &chosen {
-            taken[s.kind] += s.count;
-        }
+        let taken: Vec<u64> = left.iter().zip(&rest).map(|(&l, &r)| l - r).collect();
+        let value = taken.iter().zip(self.values).map(|(&n, &v)| n as f64 * v).sum();
         Some((Strip { depth: deep, stacks: chosen }, taken, value))
+    }
+
+    /// A one-kind stack topped up, in the depth its pile leaves, with the most valuable mix of
+    /// the pieces no wider, each kind in its orientation taking the least depth; `None` when
+    /// nothing fits.
+    fn topped(&self, stack: &Stack, h: Length, left: &[u64], spent: &mut u64) -> Option<Stack> {
+        let (kinds, kerf) = (self.kinds, self.kerf);
+        let pile = &stack.piles[0];
+        let used = pile.count as Length * (in_strip(&kinds[pile.kind], pile.turned, self.along_y).1 + kerf);
+        let room = h + kerf - used;
+        let fits: Vec<(usize, bool, Length)> = (0..kinds.len())
+            .filter(|&j| j != pile.kind && left[j] > 0)
+            .filter_map(|j| {
+                kinds[j]
+                    .orientations()
+                    .map(|o| (o, in_strip(&kinds[j], o, self.along_y)))
+                    .filter(|&(_, (a, c))| a <= stack.width && c + kerf <= room)
+                    .min_by_key(|&(_, (_, c))| c)
+                    .map(|(o, (_, c))| (j, o, c))
+            })
+            .collect();
+        if fits.is_empty() {
+            return None;
+        }
+        let lengths: Vec<Length> = fits.iter().map(|f| f.2 + kerf).collect();
+        let values: Vec<f64> = fits.iter().map(|f| self.values[f.0]).collect();
+        let most: Vec<u64> = fits.iter().map(|f| left[f.0]).collect();
+        let (counts, _, nodes) = knapsack::solve(&lengths, &values, &most, room, 2_000);
+        *spent += u64::from(nodes);
+        let mut topped = stack.clone();
+        topped.piles.extend(fits.iter().zip(&counts).filter(|&(_, &n)| n > 0).map(|(&(kind, turned, _), &count)| Pile {
+            kind,
+            turned,
+            count,
+        }));
+        (topped.piles.len() >= 2).then_some(topped)
     }
 
     /// Strips added one at a time into `room`, the one giving the most value per depth first.
@@ -404,23 +467,40 @@ fn build(instance: &SheetInstance, kinds: &[Kind], pattern: &Pattern, item: &mut
         let mut stacks = Vec::new();
         let mut a = 0;
         for stack in &strip.stacks {
-            let (pa, pc) = in_strip(&kinds[stack.kind], stack.turned, along_y);
-            let piece = |c: Length| rect(a, c, pa, pc, Content::Piece { item: 0, turned: stack.turned });
-            let content = if stack.count == 1 && pc == strip.depth {
-                Content::Piece { item: item(stack.kind), turned: stack.turned }
-            } else {
-                let mut parts = Vec::new();
-                let mut c = b;
-                for _ in 0..stack.count {
-                    let mut p = piece(c);
-                    p.content = Content::Piece { item: item(stack.kind), turned: stack.turned };
-                    parts.push(p);
-                    c += pc + kerf;
+            let pa = stack.width;
+            let single = match stack.piles.as_slice() {
+                [pile] if pile.count == 1 => Some(pile),
+                _ => None,
+            };
+            let content = match single {
+                Some(pile) if in_strip(&kinds[pile.kind], pile.turned, along_y) == (pa, strip.depth) => {
+                    Content::Piece { item: item(pile.kind), turned: pile.turned }
                 }
-                if c < b + strip.depth {
-                    parts.push(rect(a, c, pa, b + strip.depth - c, Content::Offcut));
+                _ => {
+                    let mut parts = Vec::new();
+                    let mut c = b;
+                    for pile in &stack.piles {
+                        let (la, lc) = in_strip(&kinds[pile.kind], pile.turned, along_y);
+                        for _ in 0..pile.count {
+                            let piece = rect(a, c, la, lc, Content::Piece { item: item(pile.kind), turned: pile.turned });
+                            // Narrower than the stack: a recut frees it from its waste.
+                            parts.push(if la < pa {
+                                let mut recut = vec![piece];
+                                if la + kerf < pa {
+                                    recut.push(rect(a + la + kerf, c, pa - la - kerf, lc, Content::Offcut));
+                                }
+                                rect(a, c, pa, lc, Content::Split { along_x: along_strip, parts: recut })
+                            } else {
+                                piece
+                            });
+                            c += lc + kerf;
+                        }
+                    }
+                    if c < b + strip.depth {
+                        parts.push(rect(a, c, pa, b + strip.depth - c, Content::Offcut));
+                    }
+                    Content::Split { along_x: across_strip, parts }
                 }
-                Content::Split { along_x: across_strip, parts }
             };
             stacks.push(rect(a, b, pa, strip.depth, content));
             a += pa + kerf;
@@ -435,4 +515,35 @@ fn build(instance: &SheetInstance, kinds: &[Kind], pattern: &Pattern, item: &mut
         strips.push(rect(0, b, length, depth - b, Content::Offcut));
     }
     rect(0, 0, length, depth, Content::Split { along_x: across_strip, parts: strips })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sheet::{SheetItem, SheetStock, check};
+
+    #[test]
+    fn a_pile_is_topped_up_with_narrower_pieces() {
+        // An 11 × 10 sheet, three stages, the strips along the length: a 5 × 10 piece takes the
+        // whole depth; beside it, a 5 × 6 piece leaves 3 (with the kerf), which a 4 × 3 piece
+        // takes, freed by a recut. Without the top-up, the 4 × 3 piece needs a strip of its own.
+        let instance = SheetInstance {
+            stock: vec![SheetStock::format(11, 10)],
+            kerf: 1,
+            trim: 0,
+            stages: Some(3),
+            first_cuts: FirstCuts::AcrossWidth,
+            keep: None,
+            items: [(5, 6), (4, 3), (5, 10)].map(|(length, width)| SheetItem { length, width, copies: 1, rotate: false }).to_vec(),
+        };
+        let kinds = kinds(&instance);
+        let values: Vec<f64> = kinds.iter().map(Kind::area).collect();
+        let mut spent = 0;
+        let pattern = pattern(&instance, 0, &kinds, &values, &[1, 1, 1], &mut spent).expect("a pattern");
+        assert_eq!(pattern.counts, vec![1, 1, 1]);
+        assert_eq!(pattern.strips.len(), 1);
+        assert_eq!(pattern.strips[0].stacks.len(), 2);
+        let plan = materialise(&instance, &kinds, &[(pattern, 1)]);
+        assert_eq!(check(&instance, &plan), Ok(()));
+    }
 }
