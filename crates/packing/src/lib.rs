@@ -46,7 +46,6 @@ pub(crate) mod rng {
         }
 
         /// A number in `lo..=hi`.
-        #[cfg(test)]
         pub fn range(&mut self, lo: i64, hi: i64) -> i64 {
             lo + (self.next() % (hi - lo + 1) as u64) as i64
         }

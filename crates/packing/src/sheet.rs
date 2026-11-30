@@ -4,6 +4,8 @@
 //! `x` runs along the sheet's length, `y` along its width. A part may be turned a quarter turn
 //! when its grain allows it (`SheetItem::rotate`).
 
+mod ruin;
+
 use crate::{Length, PackingError};
 
 /// Parts to cut from sheets, as many sheets as needed.
@@ -157,10 +159,16 @@ struct Rect {
 /// guillotine one (Jylänki's « guillotine » heuristic, the global best fit).
 pub fn greedy(instance: &SheetInstance, order: Order, choice: Choice, split: Split) -> Result<SheetPlan, PackingError> {
     instance.validate()?;
+    Ok(pack(instance, &pieces(instance, order), choice, split, usize::MAX).expect("no limit on the sheets"))
+}
+
+/// The greedy on the pieces of `sequence`, in its order; `None` when they need more than
+/// `most` sheets.
+pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice, split: Split, most: usize) -> Option<SheetPlan> {
     let kerf = instance.kerf;
     let mut plan = SheetPlan::default();
     let mut free: Vec<Vec<Rect>> = Vec::new();
-    for item in pieces(instance, order) {
+    for &item in sequence {
         let spec = &instance.items[item];
         // The best (score, sheet, rectangle, turned) over the sheets opened.
         let mut best: Option<((Length, Length), usize, usize, bool)> = None;
@@ -180,6 +188,9 @@ pub fn greedy(instance: &SheetInstance, order: Order, choice: Choice, split: Spl
         let (s, r, turned) = match best {
             Some((_, s, r, turned)) => (s, r, turned),
             None => {
+                if free.len() >= most {
+                    return None;
+                }
                 let rect = Rect { x: 0, y: 0, l: instance.length, w: instance.width };
                 let turned = spec
                     .orientations()
@@ -220,7 +231,7 @@ pub fn greedy(instance: &SheetInstance, order: Order, choice: Choice, split: Spl
             }
         }
     }
-    Ok(plan)
+    Some(plan)
 }
 
 fn score(choice: Choice, rect: &Rect, l: Length, w: Length) -> (Length, Length) {
@@ -232,27 +243,60 @@ fn score(choice: Choice, rect: &Rect, l: Length, w: Length) -> (Length, Length) 
     }
 }
 
+/// An item's size by `order`: the larger first.
+pub(crate) fn order_key(item: &SheetItem, order: Order) -> (i128, i128) {
+    let (l, w) = (item.length as i128, item.width as i128);
+    match order {
+        Order::Area => (l * w, l.max(w)),
+        Order::LongerSide => (l.max(w), l.min(w)),
+        Order::ShorterSide => (l.min(w), l.max(w)),
+        Order::Perimeter => (l + w, l.max(w)),
+        Order::Length => (l, w),
+        Order::Width => (w, l),
+    }
+}
+
 /// The pieces one by one, largest first by `order` (ties by item, so the order is reproducible).
 fn pieces(instance: &SheetInstance, order: Order) -> Vec<usize> {
-    let key = |item: &SheetItem| -> (i128, i128) {
-        let (l, w) = (item.length as i128, item.width as i128);
-        match order {
-            Order::Area => (l * w, l.max(w)),
-            Order::LongerSide => (l.max(w), l.min(w)),
-            Order::ShorterSide => (l.min(w), l.max(w)),
-            Order::Perimeter => (l + w, l.max(w)),
-            Order::Length => (l, w),
-            Order::Width => (w, l),
-        }
-    };
     let mut items: Vec<usize> = (0..instance.items.len()).collect();
-    items.sort_by(|&a, &b| key(&instance.items[b]).cmp(&key(&instance.items[a])).then(a.cmp(&b)));
+    items.sort_by(|&a, &b| order_key(&instance.items[b], order).cmp(&order_key(&instance.items[a], order)).then(a.cmp(&b)));
     items.into_iter().flat_map(|i| std::iter::repeat_n(i, instance.items[i].copies as usize)).collect()
+}
+
+/// How long the sheets' search goes on. Its work is counted, not timed: no clock, and a run
+/// gives the same plan every time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SheetSettings {
+    /// Pieces the ruin and recreate may lay, all its attempts together.
+    pub budget: u64,
+    pub seed: u64,
+}
+
+impl Default for SheetSettings {
+    fn default() -> Self {
+        SheetSettings { budget: 5_000_000, seed: 0x5eed }
+    }
+}
+
+/// The best plan of the solvers: the greedy over every order, choice and split, then, while
+/// above the lower bound, ruin and recreate.
+pub fn solve(instance: &SheetInstance) -> Result<SheetPlan, PackingError> {
+    solve_with(instance, &SheetSettings::default())
+}
+
+/// `solve` with its settings.
+pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<SheetPlan, PackingError> {
+    let greedy = best_greedy(instance)?;
+    let bound = lower_bound(instance);
+    if greedy.sheets.len() as u64 <= bound {
+        return Ok(greedy);
+    }
+    Ok(ruin::ruin_and_recreate(instance, greedy, settings, bound))
 }
 
 /// The best plan of the greedy over every order, choice and split: the fewest sheets, then the
 /// least used on the last sheet (the largest offcut).
-pub fn solve(instance: &SheetInstance) -> Result<SheetPlan, PackingError> {
+pub fn best_greedy(instance: &SheetInstance) -> Result<SheetPlan, PackingError> {
     instance.validate()?;
     let mut best: Option<((usize, i128), SheetPlan)> = None;
     for order in ORDERS {

@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
 ---
 
 # Cutting plans
@@ -71,9 +71,22 @@ turned a quarter turn only when `rotate` allows it, which is how the grain is re
   side), and a new sheet is opened when none has room. The rest of that rectangle is cut in two
   as a `Split` chooses, the kerf taken. Each free rectangle is cut across its whole length or
   width, so the plan is a guillotine one by construction.
-- **`solve`** runs the greedy with every combination of the 6 orders, 3 choices and 6 splits
-  (108 runs). It keeps the plan with the fewest sheets, then, on a tie, the one that uses the
-  least of its last sheet, which leaves the largest offcut.
+- **`solve`** chains two solvers, and stops as soon as a plan reaches the lower bound:
+  1. **The best greedy** (`best_greedy`): the greedy with every combination of the 6 orders,
+     3 choices and 6 splits (108 runs). It keeps the plan with the fewest sheets, then, on a
+     tie, the one that uses the least of its last sheet, which leaves the largest offcut.
+  2. **Ruin and recreate** (after Schrimpf et al. and Christiaens and Vanden Berghe,
+     `sheet/ruin.rs`). Each sheet keeps its pieces, and the greedy says whether it takes one
+     more: it lays out its pieces and the new one under its 2 orders, 3 choices and 4 splits in
+     turn, until one fits them all. Each attempt empties the least filled sheet and takes up to
+     8 pieces off others at random. It then lays them back, largest first (give or take 30 %),
+     each on the fullest sheet that takes it; a sheet is passed over 5 % of the time, and a new
+     sheet is opened when none takes the piece. An attempt is kept when it uses no more sheets
+     and leaves its least filled sheet no fuller. The waste gathers on one sheet until that
+     sheet is freed.
+- **The search counts its work rather than time it** (`SheetSettings`: pieces laid in all).
+  With no clock and a fixed seed, a run always gives the same plan. The lower bound is weak,
+  so a plan already optimal but above the bound spends the whole budget.
 - **Lower bound**: the better of the area bound (sizes grown by the kerf) and the count of
   pieces too large, both ways and in any allowed orientation, to share a sheet with each other.
 
@@ -112,6 +125,7 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   reference's), and the mean and maximum time. It also writes one row per instance to
   `target/packing-bench/results.csv`. A plan that is not valid fails the run.
 - **Options**: `--first <n>` runs only the first `n` instances of each set. `--passes`,
-  `--pattern-nodes`, `--budget` and `--local-budget` set the bars' searches.
+  `--pattern-nodes`, `--budget` and `--local-budget` set the bars' searches, `--sheet-budget`
+  the sheets'.
 - `skraft-packing` is built at `opt-level = 3` in the dev profile as well, so the bench's times
   mean something without a release build.

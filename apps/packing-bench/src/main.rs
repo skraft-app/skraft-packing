@@ -10,7 +10,7 @@
 //! Options: `--data <dir>` (default `target/packing-data`), `--out <file.csv>` (default
 //! `target/packing-bench/results.csv`, one row per instance), `--first <n>` (the first `n`
 //! instances of each set); the bars' searches: `--passes`, `--pattern-nodes`, `--budget`,
-//! `--local-budget` (`LinearSettings`).
+//! `--local-budget` (`LinearSettings`); the sheets' search: `--sheet-budget` (`SheetSettings`).
 //!
 //! Each plan is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
@@ -23,7 +23,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings};
-use skraft_packing::sheet::{self, SheetInstance, SheetItem};
+use skraft_packing::sheet::{self, SheetInstance, SheetItem, SheetSettings};
 
 /// A set of instances: a folder of PackingSolver's data, or a list of them with their best
 /// known values.
@@ -67,6 +67,7 @@ const SETS: &[Set] = &[
 struct Options {
     first: usize,
     linear: LinearSettings,
+    sheet: SheetSettings,
 }
 
 /// An option's number; a missing or unreadable one panics, as befits a developer tool.
@@ -94,7 +95,7 @@ fn main() -> ExitCode {
     let mut data = PathBuf::from("target/packing-data");
     let mut out = PathBuf::from("target/packing-bench/results.csv");
     let mut wanted: Vec<String> = Vec::new();
-    let mut options = Options { first: usize::MAX, linear: LinearSettings::default() };
+    let mut options = Options { first: usize::MAX, linear: LinearSettings::default(), sheet: SheetSettings::default() };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -105,10 +106,11 @@ fn main() -> ExitCode {
             "--pattern-nodes" => options.linear.pattern_nodes = number(args.next()),
             "--budget" => options.linear.budget = number(args.next()),
             "--local-budget" => options.linear.local_budget = number(args.next()),
+            "--sheet-budget" => options.sheet.budget = number(args.next()),
             "-h" | "--help" => {
                 eprintln!(
                     "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] \
-                     [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [set…]"
+                     [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--sheet-budget <n>] [set…]"
                 );
                 eprintln!("sets: {}", SETS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
                 return ExitCode::SUCCESS;
@@ -242,7 +244,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                         .collect::<Result<_, String>>()?,
                 };
                 let start = Instant::now();
-                let plan = sheet::solve(&inst).map_err(|e| format!("{instance}: {e:?}"))?;
+                let plan = sheet::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
                 sheet::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
                 Run { instance, best_known, bound: sheet::lower_bound(&inst), ours: plan.sheets.len() as u64, millis }
