@@ -209,7 +209,8 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   a cost in two stages, with their best known costs: 2NHO and 2NHR; and sets with many copies per kind, in three stages, the
   first stage's cuts either way or across the length, whose best known values are for stacks
   of one kind — homogeneous: PackingSolver's 3HAO and 3HVO, from Cintra et al., Imahori et
-  al., Alvarez-Valdés et al. and others —, so a plan may beat them) and its one-dimensional archive, whose SHA-256 is checked (Falkenauer, Scholl,
+  al., Alvarez-Valdés et al. and others —, so a plan may beat them; the same sets run in unlimited stages, `sheet-u-*`, against the
+  same values) and its one-dimensional archive, whose SHA-256 is checked (Falkenauer, Scholl,
   Schwerin, Wäscher, Gschwind). They are not stored in Skraft's repository.
 - **The reference** of an instance is its best known value when the literature gives one: the
   sheet sets and Gschwind's. Otherwise it is the solver's lower bound, and the gap is then an

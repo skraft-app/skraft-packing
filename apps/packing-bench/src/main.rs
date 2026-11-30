@@ -122,6 +122,28 @@ const SETS: &[Set] = &[
         kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::AcrossLength, costed: false },
         source: Source::Listed("rectangle/data_bin_packing_3hvo_others.csv"),
     },
+    // The same in unlimited stages: the best known values, for three homogeneous stages, are
+    // then only an upper reference.
+    Set {
+        name: "sheet-u-cintra",
+        kind: Kind::Sheet { rotate: false, stages: None, first: FirstCuts::Any, costed: false },
+        source: Source::Listed("rectangle/data_bin_packing_3hao_cintra2008.csv"),
+    },
+    Set {
+        name: "sheet-u-imahori",
+        kind: Kind::Sheet { rotate: false, stages: None, first: FirstCuts::Any, costed: false },
+        source: Source::Listed("rectangle/data_bin_packing_3hao_imahori2005.csv"),
+    },
+    Set {
+        name: "sheet-u-alvarez",
+        kind: Kind::Sheet { rotate: false, stages: None, first: FirstCuts::Any, costed: false },
+        source: Source::Listed("rectangle/data_bin_packing_3hvo_alvarez2002.csv"),
+    },
+    Set {
+        name: "sheet-u-others",
+        kind: Kind::Sheet { rotate: false, stages: None, first: FirstCuts::Any, costed: false },
+        source: Source::Listed("rectangle/data_bin_packing_3hvo_others.csv"),
+    },
 ];
 
 /// What the options change: how many instances per set, the solvers' settings.
