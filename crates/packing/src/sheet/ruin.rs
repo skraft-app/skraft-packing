@@ -8,7 +8,7 @@
 //! no more sheets and leaves its least filled sheet emptier: the waste gathers on one sheet,
 //! until a sheet is freed.
 
-use super::{CHOICES, Choice, Order, Placement, SheetInstance, SheetPlan, SheetSettings, Split, order_key, pack};
+use super::{CHOICES, Choice, Cut, Order, SheetInstance, SheetPlan, SheetSettings, Split, order_key, pack};
 use crate::rng::Rng;
 
 /// The greedy's settings a sheet is laid out with, tried in turn until one takes every piece.
@@ -21,19 +21,21 @@ const BLINK: f64 = 0.05;
 
 #[derive(Clone)]
 struct Sheet {
-    placements: Vec<Placement>,
+    cut: Cut,
+    /// Its pieces' items, in the order of its placements.
+    items: Vec<usize>,
     /// The area of its pieces.
     area: i128,
 }
 
 pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, settings: &SheetSettings, bound: u64) -> SheetPlan {
     let area = |item: usize| instance.items[item].length as i128 * instance.items[item].width as i128;
-    let sheet_area = instance.length as i128 * instance.width as i128;
-    let mut current: Vec<Sheet> = start
-        .sheets
-        .iter()
-        .map(|placements| Sheet { placements: placements.clone(), area: placements.iter().map(|p| area(p.item)).sum() })
-        .collect();
+    let sheet_area = instance.inner().l as i128 * instance.inner().w as i128;
+    let sheet = |cut: Cut| {
+        let items: Vec<usize> = cut.placements().iter().map(|p| p.item).collect();
+        Sheet { area: items.iter().map(|&i| area(i)).sum(), items, cut }
+    };
+    let mut current: Vec<Sheet> = start.sheets.iter().cloned().map(sheet).collect();
     let mut best = start;
     let pieces = instance.number_of_pieces() as i64;
     let most_ruined = (pieces / 10).clamp(1, 8);
@@ -45,17 +47,18 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
         let mut attempt = current.clone();
         // Ruin: the least filled sheet, and a few pieces at random.
         let least = (0..attempt.len()).min_by_key(|&s| attempt[s].area).expect("a plan has a sheet");
-        let mut free: Vec<usize> = attempt.swap_remove(least).placements.iter().map(|p| p.item).collect();
+        let mut free: Vec<usize> = attempt.swap_remove(least).items;
         for _ in 0..rng.range(0, most_ruined) {
             if attempt.is_empty() {
                 break;
             }
             let s = rng.range(0, attempt.len() as i64 - 1) as usize;
-            let p = rng.range(0, attempt[s].placements.len() as i64 - 1) as usize;
-            let item = attempt[s].placements.swap_remove(p).item;
+            let p = rng.range(0, attempt[s].items.len() as i64 - 1) as usize;
+            let item = attempt[s].cut.take_piece(p).expect("a sheet has its pieces");
+            attempt[s].items.remove(p);
             attempt[s].area -= area(item);
             free.push(item);
-            if attempt[s].placements.is_empty() {
+            if attempt[s].items.is_empty() {
                 attempt.swap_remove(s);
             }
         }
@@ -71,20 +74,21 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
                 if attempt[s].area + area(item) > sheet_area || rng.unit() < BLINK {
                     continue;
                 }
-                let mut items: Vec<usize> = attempt[s].placements.iter().map(|p| p.item).collect();
+                let mut items = attempt[s].items.clone();
                 items.push(item);
-                if let Some(placements) = lay_out(instance, &mut items, &mut spent) {
-                    attempt[s] = Sheet { placements, area: attempt[s].area + area(item) };
+                if let Some(cut) = lay_out(instance, &mut items, &mut spent) {
+                    let items = cut.placements().iter().map(|p| p.item).collect();
+                    attempt[s] = Sheet { cut, items, area: attempt[s].area + area(item) };
                     placed = true;
                     break;
                 }
             }
             if !placed {
-                let placements = pack(instance, &[item], Choice::Area, Split::ShorterLeftover, 1)
+                let cut = pack(instance, &[item], Choice::Area, Split::ShorterLeftover, 1)
                     .expect("validated: the item fits a sheet")
                     .sheets
                     .remove(0);
-                attempt.push(Sheet { placements, area: area(item) });
+                attempt.push(Sheet { cut, items: vec![item], area: area(item) });
             }
         }
 
@@ -94,7 +98,7 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
         if new <= old {
             current = attempt;
             if current.len() < best.sheets.len() {
-                best = SheetPlan { sheets: current.iter().map(|s| s.placements.clone()).collect() };
+                best = SheetPlan { sheets: current.iter().map(|s| s.cut.clone()).collect() };
             }
         }
     }
@@ -102,7 +106,7 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
 }
 
 /// The pieces on one sheet, by the first of the greedy's settings that lays them all out.
-fn lay_out(instance: &SheetInstance, items: &mut [usize], spent: &mut u64) -> Option<Vec<Placement>> {
+fn lay_out(instance: &SheetInstance, items: &mut [usize], spent: &mut u64) -> Option<Cut> {
     for order in ORDERS {
         items.sort_by(|&a, &b| order_key(&instance.items[b], order).cmp(&order_key(&instance.items[a], order)).then(a.cmp(&b)));
         for choice in CHOICES {

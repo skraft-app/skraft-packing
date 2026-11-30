@@ -56,7 +56,7 @@ pub(super) fn to_plan(instance: &LinearInstance, groups: &[Group], bars: &Bars) 
         .map(|bar| {
             let mut bar = bar.clone();
             bar.sort_unstable();
-            let mut offset = 0;
+            let mut offset = instance.trim;
             bar.into_iter()
                 .map(|g| {
                     let (k, left) = &mut next[g];

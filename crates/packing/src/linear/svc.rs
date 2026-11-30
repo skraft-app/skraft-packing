@@ -29,7 +29,7 @@ pub(super) fn sequential_value_correction(
     target: u64,
     best: u64,
 ) -> (Option<Bars>, u64) {
-    let capacity = instance.bar + instance.kerf;
+    let capacity = instance.usable() + instance.kerf;
     if groups.is_empty() {
         return (None, 0);
     }

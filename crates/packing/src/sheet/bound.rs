@@ -34,7 +34,8 @@ impl Kind {
 
 pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
     let k = instance.kerf;
-    let (length, width) = (instance.length + k, instance.width + k);
+    let inner = instance.inner();
+    let (length, width) = (inner.l + k, inner.w + k);
     let kinds: Vec<Kind> = instance
         .items
         .iter()
@@ -68,7 +69,7 @@ fn projection(kinds: &[Kind], length: Length, width: Length, across: bool) -> u6
     if items.is_empty() {
         return 0;
     }
-    linear::lower_bound(&LinearInstance { bar, kerf: 0, items })
+    linear::lower_bound(&LinearInstance { bar, kerf: 0, trim: 0, items })
 }
 
 /// Martello and Vigo's L2, the best over `p` and `q` among the pieces' sizes.
@@ -193,6 +194,7 @@ mod tests {
             length,
             width,
             kerf,
+            trim: 0,
             items: items.iter().map(|&(length, width, copies, rotate)| SheetItem { length, width, copies, rotate }).collect(),
         }
     }

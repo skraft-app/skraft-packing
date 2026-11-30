@@ -21,15 +21,17 @@ never reads the document.
 - **Each problem has an instance, a plan, a lower bound, a checker and a solver.**
   `validate` refuses an instance that has no plan: a size that is not positive, or an item
   that fits no bar or sheet (`PackingError`).
-- **One stock size per instance, as many copies as needed.** Each instance has a kerf.
+- **One stock size per instance, as many copies as needed.** Each instance has a kerf and a
+  trim: what is cut off each end of a bar, or every edge of a sheet, before its pieces, the
+  trim cut's kerf included ([0063](../decisions/0063-cutting-plans-workshop-criteria.md)).
 
 ### Lengths
 
-`linear`: `LinearInstance` (the bar's length, the kerf, the items with their copies) and
-`LinearPlan` (each bar's pieces with their offsets).
+`linear`: `LinearInstance` (the bar's length, the kerf, the trim, the items with their copies)
+and `LinearPlan` (each bar's pieces with their offsets, the first after the trim).
 
 - **The kerf by transformation**: each piece takes its length plus the kerf, and the bar its
-  length plus the kerf, since its last piece needs no cut after it.
+  usable length (between its trims) plus the kerf, since its last piece needs no cut after it.
 - **Groups**: the searches see pieces of one length as one group, its demand their copies
   (`linear/group.rs`). The plan hands each group's pieces out item by item.
 - **`solve`** chains three solvers, and stops as soon as a plan reaches the lower bound:
@@ -59,9 +61,21 @@ never reads the document.
 
 ### Sheets
 
-`sheet`: `SheetInstance` (the sheet's length along `x`, its width along `y`, the kerf, the items)
-and `SheetPlan` (each sheet's placements: an item, its corner, turned or not). An item may be
-turned a quarter turn only when `rotate` allows it, which is how the grain is respected.
+`sheet`: `SheetInstance` (the sheet's length along `x`, its width along `y`, the kerf, the trim,
+the items) and `SheetPlan`. An item may be turned a quarter turn only when `rotate` allows it,
+which is how the grain is respected.
+
+- **A plan is each sheet's cut tree** (`Cut`), its root the sheet within its trims. A node is a
+  rectangle of the sheet, and its content (`Content`) is one of three things:
+  - a **piece**, exactly the rectangle, turned or not;
+  - an **offcut**, the rectangle left uncut;
+  - a **split**: a series of parallel cuts across the rectangle, along `x` or `y`, into parts
+    side by side. Each part spans the whole rectangle the other way, with the kerf between two
+    parts. What lies past the last part, thinner than a part, is lost.
+
+  The placements (`Cut::placements`: item, corner, turned) follow from the tree. **Why** a tree
+  rather than placements: the workshop needs the cuts themselves, the stage limit is a
+  constraint on the tree, and an offcut is a leaf.
 
 - **Guillotine plans**: each cut runs straight across the piece it splits, as a panel saw does,
   with no limit on the number of stages.
@@ -70,7 +84,10 @@ turned a quarter turn only when `rotate` allows it, which is how the grain is re
   on any open sheet, that a `Choice` prefers (least area left, or the shorter or longer leftover
   side), and a new sheet is opened when none has room. The rest of that rectangle is cut in two
   as a `Split` chooses, the kerf taken. Each free rectangle is cut across its whole length or
-  width, so the plan is a guillotine one by construction.
+  width, so the plan is a guillotine one by construction. The greedy builds the tree as it goes:
+  a free rectangle is a leaf, and laying a piece in it splits it twice, first the strip holding
+  the piece, then the piece off the strip. A rest split again the same way joins the series of
+  cuts of the split before it.
 - **`solve`** chains two solvers, and stops as soon as a plan reaches the lower bound:
   1. **The best greedy** (`best_greedy`): the greedy with every combination of the 6 orders,
      3 choices and 6 splits (108 runs). It keeps the plan with the fewest sheets, then, on a
@@ -104,12 +121,17 @@ turned a quarter turn only when `rotate` allows it, which is how the grain is re
 
 ### The checker
 
-`linear::check` and `sheet::check` accept a plan only if it cuts each item exactly as many times
-as its copies, every piece within its bar or sheet, never turned against the grain, with at least
-a kerf between pieces. On sheets, the pieces must also come apart by guillotine cuts. Any cut
-found is as good as any other: the pieces on either side of a cut of a guillotine set are
-guillotine sets themselves. The tests run the solvers on random instances and check every plan,
-and every plan the bench makes is checked too.
+`linear::check` accepts a plan only if it cuts each item exactly as many times as its copies,
+every piece between the bar's trims, with at least a kerf between pieces. `sheet::check` checks
+the tree:
+- each root is the sheet within its trims;
+- each split's parts start at the rectangle's start, follow one another with at least a kerf
+  between them, end within it, and span it the other way;
+- each piece is exactly its rectangle, turned only if its item may be;
+- each item is cut as many times as its copies.
+
+The tests run the solvers on random instances and check every plan, and every plan the bench
+makes is checked too.
 
 ## Bench
 
