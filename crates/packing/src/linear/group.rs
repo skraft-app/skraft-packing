@@ -1,7 +1,7 @@
 //! Pieces of one length are one group: the searches work on groups, the plan hands each group's
 //! pieces out item by item.
 
-use super::{LinearInstance, LinearPlan, Piece};
+use super::{Bar as PlanBar, LinearInstance, LinearPlan, Piece};
 use crate::Length;
 
 /// Pieces of one length.
@@ -13,8 +13,21 @@ pub(super) struct Group {
     pub items: Vec<usize>,
 }
 
-/// The bars as the searches see them: each piece its group.
-pub(super) type Bars = Vec<Vec<usize>>;
+/// A bar as the searches see it: its stock, and each piece its group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Bar {
+    pub stock: usize,
+    pub groups: Vec<usize>,
+}
+
+impl Bar {
+    /// The length its pieces take, each with the kerf.
+    pub fn fill(&self, lengths: &[Length]) -> Length {
+        self.groups.iter().map(|&g| lengths[g]).sum()
+    }
+}
+
+pub(super) type Bars = Vec<Bar>;
 
 /// The instance's groups, longest first.
 pub(super) fn groups(instance: &LinearInstance) -> Vec<Group> {
@@ -35,29 +48,19 @@ pub(super) fn groups(instance: &LinearInstance) -> Vec<Group> {
     groups
 }
 
-/// A plan's bars by group.
-pub(super) fn to_bars(instance: &LinearInstance, groups: &[Group], plan: &LinearPlan) -> Bars {
-    let mut group_of = vec![usize::MAX; instance.items.len()];
-    for (g, group) in groups.iter().enumerate() {
-        for &i in &group.items {
-            group_of[i] = g;
-        }
-    }
-    plan.bars.iter().map(|bar| bar.iter().map(|p| group_of[p.item]).collect()).collect()
-}
-
 /// The plan of bars by group, each group's pieces handed out item by item, longest first on
-/// each bar.
+/// each bar, the first after the trim.
 pub(super) fn to_plan(instance: &LinearInstance, groups: &[Group], bars: &Bars) -> LinearPlan {
     // Per group, the item being handed out and how many of it are left.
     let mut next: Vec<(usize, u64)> = groups.iter().map(|g| (0, u64::from(instance.items[g.items[0]].copies))).collect();
     let plan = bars
         .iter()
         .map(|bar| {
-            let mut bar = bar.clone();
-            bar.sort_unstable();
+            let mut sorted = bar.groups.clone();
+            sorted.sort_unstable();
             let mut offset = instance.trim;
-            bar.into_iter()
+            let pieces = sorted
+                .into_iter()
                 .map(|g| {
                     let (k, left) = &mut next[g];
                     while *left == 0 {
@@ -70,7 +73,8 @@ pub(super) fn to_plan(instance: &LinearInstance, groups: &[Group], bars: &Bars) 
                     offset += instance.items[item].length + instance.kerf;
                     piece
                 })
-                .collect()
+                .collect();
+            PlanBar { stock: bar.stock, pieces }
         })
         .collect();
     LinearPlan { bars: plan }

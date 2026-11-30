@@ -1,6 +1,6 @@
 # Cutting plans: a cut tree, stages, stock at a cost, offcuts kept
 
-- Status: accepted (2026-11-30; steps 1-2 built: cut tree, trims, stages)
+- Status: accepted (2026-11-30; steps 1-3 built: cut tree, trims, stages, stock at a cost)
 - Design: [Cutting plans](../model/packing.md)
 - Follows [0062](0062-cutting-plans-our-own-solver-measured-against-packingsolver.md)
 

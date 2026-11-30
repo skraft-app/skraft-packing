@@ -15,7 +15,7 @@
 
 use super::SheetInstance;
 use crate::Length;
-use crate::linear::{self, LinearInstance, LinearItem};
+use crate::linear::{self, LinearInstance, LinearItem, LinearStock};
 
 /// The `u^(k)` tried, `k` from 1.
 const MOST_K: i64 = 20;
@@ -34,8 +34,9 @@ impl Kind {
 
 pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
     let k = instance.kerf;
-    let inner = instance.inner();
-    let (length, width) = (inner.l + k, inner.w + k);
+    // The smallest sheet every stock's fits in: a bound on it holds for any stock.
+    let length = (0..instance.stock.len()).map(|t| instance.inner(t).l).max().unwrap_or(0) + k;
+    let width = (0..instance.stock.len()).map(|t| instance.inner(t).w).max().unwrap_or(0) + k;
     let kinds: Vec<Kind> = instance
         .items
         .iter()
@@ -69,7 +70,7 @@ fn projection(kinds: &[Kind], length: Length, width: Length, across: bool) -> u6
     if items.is_empty() {
         return 0;
     }
-    linear::lower_bound(&LinearInstance { bar, kerf: 0, trim: 0, items })
+    linear::lower_bound(&LinearInstance { stock: vec![LinearStock::format(bar)], kerf: 0, trim: 0, items })
 }
 
 /// Martello and Vigo's L2, the best over `p` and `q` among the pieces' sizes.
@@ -191,8 +192,7 @@ mod tests {
 
     fn instance(length: i64, width: i64, kerf: i64, items: &[(i64, i64, u32, bool)]) -> SheetInstance {
         SheetInstance {
-            length,
-            width,
+            stock: vec![super::super::SheetStock::format(length, width)],
             kerf,
             trim: 0,
             stages: None,

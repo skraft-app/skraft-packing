@@ -12,6 +12,9 @@ pub mod sheet;
 /// A length, in the caller's unit.
 pub type Length = i64;
 
+/// A price, in the caller's unit: by default a stock's length or area (decision 0063).
+pub type Cost = i64;
+
 /// Why an instance has no plan, or why a plan is not one of its instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackingError {
@@ -31,6 +34,12 @@ pub enum PackingError {
     /// A sheet's tree has more stages of cuts than allowed, or a cut past the last stage that
     /// is not a recut.
     TooManyStages { bin: usize },
+    /// The stock runs out before every piece is placed.
+    NotEnoughStock,
+    /// A plan uses more copies of the stock than there are.
+    StockExceeded(usize),
+    /// A plan names a stock the instance does not have.
+    UnknownStock(usize),
     /// A piece names an item the instance does not have.
     UnknownItem(usize),
 }

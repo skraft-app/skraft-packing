@@ -23,8 +23,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings};
-use skraft_packing::sheet::{self, FirstCuts, SheetInstance, SheetItem, SheetSettings};
+use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings, LinearStock};
+use skraft_packing::sheet::{self, FirstCuts, SheetInstance, SheetItem, SheetSettings, SheetStock};
 
 /// A set of instances: a folder of PackingSolver's data, or a list of them with their best
 /// known values.
@@ -240,7 +240,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
         let run = match set.kind {
             Kind::Linear => {
                 let inst = LinearInstance {
-                    bar: field(bin, "X", &instance)?,
+                    stock: vec![LinearStock::format(field(bin, "X", &instance)?)],
                     kerf: 0,
                     trim: 0,
                     items: items
@@ -256,8 +256,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
             }
             Kind::Sheet { rotate, stages, first } => {
                 let inst = SheetInstance {
-                    length: field(bin, "WIDTH", &instance)?,
-                    width: field(bin, "HEIGHT", &instance)?,
+                    stock: vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)],
                     kerf: 0,
                     trim: 0,
                     stages,

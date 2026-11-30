@@ -1,31 +1,38 @@
 //! Emptying bars by exchanges (after Levine and Ducatelle's local search): the pieces of the
 //! least filled bars are set free, then each other bar takes some of them in exchange for
 //! fewer, shorter ones of its own — up to two out, up to two in —, as long as it ends fuller.
-//! What is freed shrinks at each exchange; when what is left fits on fewer bars than were
-//! emptied, the plan has lost a bar (docs/model/packing.md#lengths).
+//! What is freed shrinks at each exchange; when what is left goes on new bars costing less than
+//! those emptied, the plan is cheaper (docs/model/packing.md#lengths).
 
 use super::group::Bars;
-use crate::Length;
+use super::stock::Stocks;
+use crate::{Cost, Length};
 
 /// How many of the least filled bars an attempt empties, at most.
 const MOST_EMPTIED: usize = 3;
 
-/// Empties bars of `bars` while it can, down to `target` at least, until `budget` units of work
-/// are spent; returns the work spent.
-pub(super) fn eliminate(bars: &mut Bars, lengths: &[Length], capacity: Length, target: u64, budget: u64) -> u64 {
+/// Empties bars of `bars` while the plan gets cheaper, down to `target` at least, until `budget`
+/// units of work are spent; returns the work spent.
+pub(super) fn eliminate(bars: &mut Bars, lengths: &[Length], stocks: &Stocks, target: Cost, budget: u64) -> u64 {
     let mut spent = 0u64;
-    'outer: while bars.len() as u64 > target && spent < budget {
+    'outer: while stocks.total(bars) > target && spent < budget {
         for emptied in 1..=MOST_EMPTIED.min(bars.len()) {
             let mut work = bars.clone();
-            // The least filled bars, set free.
-            work.sort_by_key(|bar| fill(bar, lengths));
-            let mut free: Vec<usize> = work.drain(..emptied).flatten().collect();
-            spent += descend(&mut work, &mut free, lengths, capacity, budget.saturating_sub(spent));
-            let rest = first_fit_decreasing(&free, lengths, capacity);
-            if rest.len() < emptied {
+            // The least filled bars, for their length, set free.
+            work.sort_by(|a, b| {
+                let (fa, fb) = (a.fill(lengths) as i128, b.fill(lengths) as i128);
+                (fa * stocks.capacity[b.stock] as i128).cmp(&(fb * stocks.capacity[a.stock] as i128))
+            });
+            let mut free: Vec<usize> = work.drain(..emptied).flat_map(|bar| bar.groups).collect();
+            spent += descend(&mut work, &mut free, lengths, stocks, budget.saturating_sub(spent));
+            let mut left = stocks.left(&work);
+            if let Some(rest) = stocks.first_fit(&free, lengths, &mut left) {
                 work.extend(rest);
-                *bars = work;
-                continue 'outer;
+                stocks.downsize(&mut work, lengths);
+                if stocks.total(&work) < stocks.total(bars) {
+                    *bars = work;
+                    continue 'outer;
+                }
             }
             if spent >= budget {
                 break;
@@ -36,14 +43,10 @@ pub(super) fn eliminate(bars: &mut Bars, lengths: &[Length], capacity: Length, t
     spent
 }
 
-fn fill(bar: &[usize], lengths: &[Length]) -> Length {
-    bar.iter().map(|&g| lengths[g]).sum()
-}
-
 /// Exchanges between the bars and the free pieces while one makes a bar fuller — or, a few
 /// times, leaves it as full but takes in a free piece longer than any it gives out: the free
 /// pieces then get shorter, easier to place.
-fn descend(bars: &mut Bars, free: &mut Vec<usize>, lengths: &[Length], capacity: Length, budget: u64) -> u64 {
+fn descend(bars: &mut Bars, free: &mut Vec<usize>, lengths: &[Length], stocks: &Stocks, budget: u64) -> u64 {
     let mut spent = 0u64;
     let mut sideways = 0u32;
     loop {
@@ -53,8 +56,8 @@ fn descend(bars: &mut Bars, free: &mut Vec<usize>, lengths: &[Length], capacity:
                 return spent;
             }
             let ins = subsets(free, lengths, true);
-            let room = capacity - fill(bar, lengths);
-            let outs = subsets(bar, lengths, false);
+            let room = stocks.capacity[bar.stock] - bar.fill(lengths);
+            let outs = subsets(&bar.groups, lengths, false);
             spent += (ins.len() + outs.len()) as u64;
             // The exchange that fills the bar most: for each set taken out, the fullest set put
             // in that still fits; on a tie, the one shortening the free pieces most.
@@ -67,7 +70,7 @@ fn descend(bars: &mut Bars, free: &mut Vec<usize>, lengths: &[Length], capacity:
                 }
                 let inn = &ins[k - 1];
                 let gain = inn.length - out.length;
-                let shorter = longest(inn, free, lengths) - longest(out, bar, lengths);
+                let shorter = longest(inn, free, lengths) - longest(out, &bar.groups, lengths);
                 let allowed = gain > 0 || (gain == 0 && shorter > 0 && sideways < SIDEWAYS);
                 if allowed && best.as_ref().is_none_or(|b| (gain, shorter) > b.0) {
                     best = Some(((gain, shorter), out.clone(), inn.clone()));
@@ -77,7 +80,7 @@ fn descend(bars: &mut Bars, free: &mut Vec<usize>, lengths: &[Length], capacity:
                 if gain == 0 {
                     sideways += 1;
                 }
-                apply(bar, free, &out, &inn);
+                apply(&mut bar.groups, free, &out, &inn);
                 improved = true;
             }
         }
@@ -138,25 +141,4 @@ fn remove_positions(pieces: &mut Vec<usize>, positions: &[usize]) {
     for p in positions {
         pieces.swap_remove(p);
     }
-}
-
-/// The free pieces on as few new bars as first fit decreasing finds.
-fn first_fit_decreasing(free: &[usize], lengths: &[Length], capacity: Length) -> Bars {
-    let mut pieces = free.to_vec();
-    pieces.sort_by_key(|&g| std::cmp::Reverse(lengths[g]));
-    let mut bars: Bars = Vec::new();
-    let mut fills: Vec<Length> = Vec::new();
-    for g in pieces {
-        match fills.iter().position(|&f| f + lengths[g] <= capacity) {
-            Some(b) => {
-                bars[b].push(g);
-                fills[b] += lengths[g];
-            }
-            None => {
-                bars.push(vec![g]);
-                fills.push(lengths[g]);
-            }
-        }
-    }
-    bars
 }

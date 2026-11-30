@@ -7,38 +7,51 @@
 //! pieces that leave waste wherever they go grow dearer, so later passes place them first,
 //! while there is still something to combine them with. Pieces of one length are one group.
 
-use super::LinearInstance;
-use super::group::{Bars, Group};
+use super::group::{Bar, Bars, Group};
 use super::local;
-use crate::Length;
+use super::stock::Stocks;
 use crate::rng::Rng;
+use crate::{Cost, Length};
 
-/// A pattern used `times` times: how many pieces of each group it takes.
+/// A stock's pattern chosen for the next bar: (free, its value per cost or value), the stock,
+/// its counts per group.
+type Chosen = ((bool, f64), usize, Vec<(usize, u64)>);
+
+/// A pattern used `times` times, cut from stock `stock`: how many pieces of each group it takes.
 struct Use {
+    stock: usize,
     counts: Vec<(usize, u64)>,
     times: u64,
 }
 
-/// The best plan of at most `passes` passes, or `None` if none uses fewer bars than `best`.
-/// Stops as soon as a plan has `target` bars (the lower bound: no plan has fewer), or once the
+/// The cheapest plan of at most `passes` passes, or `None` if none costs less than `best`.
+/// Stops as soon as a plan costs `target` (a lower bound: no plan costs less), or once the
 /// pattern searches have visited `budget` nodes; returns the nodes visited too.
+///
+/// Each bar is cut from the stock whose most valuable pattern gives the most value for its
+/// cost; a free stock (an offcut) is taken first. Its cost is charged to its pieces — a free
+/// stock's at the cheapest paid rate per length, what using it saves.
 pub(super) fn sequential_value_correction(
-    instance: &LinearInstance,
     groups: &[Group],
+    stocks: &Stocks,
     settings: &super::LinearSettings,
-    target: u64,
-    best: u64,
+    target: Cost,
+    best: Cost,
 ) -> (Option<Bars>, u64) {
-    let capacity = instance.usable() + instance.kerf;
     if groups.is_empty() {
         return (None, 0);
     }
     let total: i128 = groups.iter().map(|g| g.length as i128 * g.demand as i128).sum();
+    let lengths: Vec<Length> = groups.iter().map(|g| g.length).collect();
+    let types = stocks.capacity.len();
+    let paid_rate =
+        (0..types).filter(|&t| stocks.cost[t] > 0).map(|t| stocks.cost[t] as f64 / stocks.capacity[t] as f64).fold(f64::INFINITY, f64::min);
+    let paid_rate = if paid_rate.is_finite() { paid_rate } else { 1.0 };
+    let charged = |t: usize| if stocks.cost[t] > 0 { stocks.cost[t] as f64 } else { stocks.capacity[t] as f64 * paid_rate };
     let mut rng = Rng(settings.seed | 1);
     let mut values: Vec<f64> = groups.iter().map(|g| g.length as f64).collect();
-    let mut best_bars = best;
+    let mut best_cost = best;
     let mut best_plan: Option<Bars> = None;
-    let lengths: Vec<Length> = groups.iter().map(|g| g.length).collect();
     let mut local_spent = 0u64;
 
     let mut spent = 0u64;
@@ -49,43 +62,61 @@ pub(super) fn sequential_value_correction(
         let power = 1.0 + 0.15 * rng.unit();
         let mut weights: Vec<f64> = groups.iter().map(|g| g.demand as f64).collect();
         let mut demand: Vec<u64> = groups.iter().map(|g| g.demand).collect();
+        let mut left_stock = stocks.copies.clone();
         let mut left = total;
-        let mut bars = 0u64;
+        let mut cost: Cost = 0;
         let mut uses = Vec::new();
         while left > 0 {
-            // Worse than the best, even before the exchanges: give the pass up.
-            if bars + (left + capacity as i128 - 1) as u64 / capacity as u64 > best_bars {
+            // Dearer than the best, even before the exchanges: give the pass up.
+            if cost + stocks.fractional(left, &left_stock) > best_cost {
                 break;
             }
-            let (counts, nodes) = pattern(groups, &values, &demand, capacity, settings.pattern_nodes);
-            spent += u64::from(nodes);
-            let times = counts.iter().map(|&(g, n)| demand[g] / n).min().unwrap_or(0);
+            // Each stock's most valuable pattern; the best for its cost, a free one first.
+            let mut chosen: Option<Chosen> = None;
+            for t in (0..types).filter(|&t| left_stock[t].is_none_or(|n| n > 0)) {
+                let (counts, nodes) = pattern(groups, &values, &demand, stocks.capacity[t], settings.pattern_nodes);
+                spent += u64::from(nodes);
+                if counts.is_empty() {
+                    continue;
+                }
+                let value: f64 = counts.iter().map(|&(g, n)| values[g] * n as f64).sum();
+                let key = if stocks.cost[t] == 0 { (true, value) } else { (false, value / stocks.cost[t] as f64) };
+                if chosen.as_ref().is_none_or(|c| (key.0 & !c.0.0) || (key.0 == c.0.0 && key.1 > c.0.1)) {
+                    chosen = Some((key, t, counts));
+                }
+            }
+            let Some((_, t, counts)) = chosen else { break };
+            let times = counts.iter().map(|&(g, n)| demand[g] / n).min().unwrap_or(0).min(left_stock[t].unwrap_or(u64::MAX));
             debug_assert!(times > 0, "a pattern takes at least one piece left");
             // Charge the bar to the pattern's pieces, by length^power.
             let share: f64 = counts.iter().map(|&(g, n)| (groups[g].length as f64).powf(power) * n as f64).sum();
             for &(g, n) in &counts {
-                let charged = (groups[g].length as f64).powf(power) * capacity as f64 / share;
+                let charge = (groups[g].length as f64).powf(power) * charged(t) / share;
                 let w = (n * times) as f64;
-                values[g] = (weights[g] * values[g] + w * charged) / (weights[g] + w);
+                values[g] = (weights[g] * values[g] + w * charge) / (weights[g] + w);
                 weights[g] += w;
                 demand[g] -= n * times;
                 left -= groups[g].length as i128 * (n * times) as i128;
             }
-            bars += times;
-            uses.push(Use { counts, times });
+            if let Some(n) = &mut left_stock[t] {
+                *n -= times;
+            }
+            cost += stocks.cost[t] * times as Cost;
+            uses.push(Use { stock: t, counts, times });
         }
         if left > 0 {
             continue;
         }
         let mut plan = expand(&uses);
+        stocks.downsize(&mut plan, &lengths);
         // Each pass a new start for the exchanges emptying bars.
-        if bars > target && local_spent < settings.local_budget {
-            local_spent += local::eliminate(&mut plan, &lengths, capacity, target, settings.local_budget - local_spent);
+        if stocks.total(&plan) > target && local_spent < settings.local_budget {
+            local_spent += local::eliminate(&mut plan, &lengths, stocks, target, settings.local_budget - local_spent);
         }
-        if (plan.len() as u64) < best_bars {
-            best_bars = plan.len() as u64;
+        if stocks.total(&plan) < best_cost {
+            best_cost = stocks.total(&plan);
             best_plan = Some(plan);
-            if best_bars <= target {
+            if best_cost <= target {
                 break;
             }
         }
@@ -97,8 +128,8 @@ pub(super) fn sequential_value_correction(
 fn expand(uses: &[Use]) -> Bars {
     uses.iter()
         .flat_map(|u| {
-            let bar: Vec<usize> = u.counts.iter().flat_map(|&(g, n)| std::iter::repeat_n(g, n as usize)).collect();
-            std::iter::repeat_n(bar, u.times as usize)
+            let groups: Vec<usize> = u.counts.iter().flat_map(|&(g, n)| std::iter::repeat_n(g, n as usize)).collect();
+            std::iter::repeat_n(Bar { stock: u.stock, groups }, u.times as usize)
         })
         .collect()
 }

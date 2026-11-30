@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
 ---
 
 # Cutting plans
@@ -21,21 +21,32 @@ never reads the document.
 - **Each problem has an instance, a plan, a lower bound, a checker and a solver.**
   `validate` refuses an instance that has no plan: a size that is not positive, or an item
   that fits no bar or sheet (`PackingError`).
-- **One stock size per instance, as many copies as needed.** Each instance has a kerf and a
-  trim: what is cut off each end of a bar, or every edge of a sheet, before its pieces, the
-  trim cut's kerf included ([0063](../decisions/0063-cutting-plans-workshop-criteria.md)).
+- **The stock** ([0063](../decisions/0063-cutting-plans-workshop-criteria.md)): several bars or
+  sheets (`LinearStock`, `SheetStock`), formats and offcuts. Each has its sizes, its copies
+  (`None`: as many as needed) and its cost (`Cost = i64`, in the caller's unit). Without a cost,
+  a format costs its length or area and an offcut nothing. **The solvers minimise the plan's
+  cost**, and each bar or sheet of a plan names its stock.
+- Each instance has a kerf and a trim: what is cut off each end of a bar, or every edge of a
+  sheet, before its pieces, the trim cut's kerf included.
+- **A new bar or sheet is cut from the cheapest stock per length or area** that has a copy left
+  and takes the piece, the larger first on a tie. Once a plan is made, each bar or sheet moves to
+  the cheapest stock with a copy left that still holds its pieces (`downsize`), the fullest
+  first; a sheet's pieces are laid out again on the new stock.
+- **The cost bound** (`cost_bound`): with one format alone, its cost times the fewest bars or
+  sheets; else the cheapest stock per length or area first, the pieces split at will, which a
+  free offcut weakens. The solvers stop when a plan reaches it.
 
 ### Lengths
 
-`linear`: `LinearInstance` (the bar's length, the kerf, the trim, the items with their copies)
-and `LinearPlan` (each bar's pieces with their offsets, the first after the trim).
+`linear`: `LinearInstance` (the stock, the kerf, the trim, the items with their copies) and
+`LinearPlan` (each bar's stock and its pieces with their offsets, the first after the trim).
 
 - **The kerf by transformation**: each piece takes its length plus the kerf, and the bar its
   usable length (between its trims) plus the kerf, since its last piece needs no cut after it.
 - **Groups**: the searches see pieces of one length as one group, its demand their copies
   (`linear/group.rs`). The plan hands each group's pieces out item by item.
-- **`solve`** chains three solvers, and stops as soon as a plan reaches the lower bound:
-  1. **First fit and best fit decreasing** (`fit_decreasing`): the one that uses fewer bars.
+- **`solve`** chains three solvers, and stops as soon as a plan reaches the cost bound:
+  1. **First fit and best fit decreasing** (`fit_decreasing`): the cheaper.
   2. **Sequential value correction** (Belov and Scheithauer, `linear/svc.rs`). Each pass fills
      the bars one pattern at a time. A pattern is the most valuable that the pieces left allow
      (a bounded knapsack, by depth-first search with the fractional bound), used as many times
@@ -43,26 +54,30 @@ and `LinearPlan` (each bar's pieces with their offsets, the first after the trim
      bar, waste included, to its pieces in proportion to their length raised to a power drawn
      between 1 and 1.15. The pieces that leave waste wherever they go get dearer, so later
      passes place them first, while there is still something to combine them with. A pass
-     that cannot beat the best plan so far is given up.
+     that cannot beat the best plan so far is given up. With several stocks, each bar is cut
+     from the stock whose best pattern gives the most value for its cost, a free offcut first;
+     a free offcut's bar is charged at the cheapest paid rate per length, what it saves.
   3. **Exchanges emptying bars** (after Levine and Ducatelle, `linear/local.rs`), on every
      pass's plan, then on the best. The pieces of the 1 to 3 least filled bars are set free.
      Each other bar then trades up to two of its pieces for up to two free ones, as long as it
      ends fuller. Up to 200 times per descent, it may also stay as full and take in a free
      piece longer than any it gives out, which leaves shorter free pieces, easier to place.
-     When the free pieces fit on fewer bars than were emptied, the plan has lost a bar.
+     The least filled bars are the least filled for their length. The free pieces left then
+     go on new bars, and the plan is kept if it costs less.
 - **The searches count their work rather than time it** (`LinearSettings`): passes, nodes per
   pattern, nodes in all, and the exchanges' work. With no clock and a fixed seed, a run always
   gives the same plan.
 - **Known weakness**: pieces that fill bars exactly in threes (Falkenauer's triplets) end one
   bar above the optimum. The exchanges only fill a bar more or keep its fill, while emptying
   one needs several trades together.
-- **Lower bound**: the better of the continuous bound L1 and Martello and Toth's L2. L2 counts
-  the pieces too long to share a bar, then fills what they leave.
+- **Lower bound** on the bars (on the longest stock): the better of the continuous bound L1
+  and Martello and Toth's L2. L2 counts the pieces too long to share a bar, then fills what
+  they leave.
 
 ### Sheets
 
-`sheet`: `SheetInstance` (the sheet's length along `x`, its width along `y`, the kerf, the trim,
-the items) and `SheetPlan`. An item may be turned a quarter turn only when `rotate` allows it,
+`sheet`: `SheetInstance` (the stock, each sheet's length along `x` and width along `y`; the
+kerf, the trim, the stages, the items) and `SheetPlan` (each sheet's stock and cut tree). An item may be turned a quarter turn only when `rotate` allows it,
 which is how the grain is respected.
 
 - **A plan is each sheet's cut tree** (`Cut`), its root the sheet within its trims. A node is a
@@ -90,7 +105,7 @@ which is how the grain is respected.
 - **The greedy** (`greedy`) is Jylänki's « guillotine » heuristic with a global best fit. The
   pieces are placed one by one, largest first by an `Order`. Each goes into the free rectangle,
   on any open sheet, that a `Choice` prefers (least area left, or the shorter or longer leftover
-  side), and a new sheet is opened when none has room. The rest of that rectangle is cut in two
+  side), and a new sheet is opened when none has room, from the stock `Opening` allows. The rest of that rectangle is cut in two
   as a `Split` chooses, the kerf taken. Each free rectangle is cut across its whole length or
   width, so the plan is a guillotine one by construction. The greedy builds the tree as it goes:
   a free rectangle is a leaf, and laying a piece in it splits it twice, first the strip holding
@@ -98,7 +113,7 @@ which is how the grain is respected.
   cuts of the split before it.
 - **`solve`** chains two solvers, and stops as soon as a plan reaches the lower bound:
   1. **The best greedy** (`best_greedy`): the greedy with every combination of the 6 orders,
-     3 choices and 6 splits (108 runs). It keeps the plan with the fewest sheets, then, on a
+     3 choices and 6 splits (108 runs), each downsized. It keeps the cheapest plan, then, on a
      tie, the one that uses the least of its last sheet, which leaves the largest offcut.
   2. **Ruin and recreate** (after Schrimpf et al. and Christiaens and Vanden Berghe,
      `sheet/ruin.rs`). Each sheet keeps its pieces, and the greedy says whether it takes one
@@ -106,16 +121,18 @@ which is how the grain is respected.
      turn, until one fits them all. Each attempt empties the least filled sheet and takes up to
      8 pieces off others at random. It then lays them back, largest first (give or take 30 %),
      each on the fullest sheet that takes it; a sheet is passed over 5 % of the time, and a new
-     sheet is opened when none takes the piece. An attempt is kept when it uses no more sheets
-     and leaves its least filled sheet no fuller. The waste gathers on one sheet until that
+     sheet is opened when none takes the piece, from the stock left. With several stocks, the
+     attempt is downsized. An attempt is kept when it costs no more and leaves its least filled
+     sheet no fuller. The waste gathers on one sheet until that
      sheet is freed.
 - **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
-  (5 million), and attempts in a row without progress (10 000). Progress means a sheet fewer,
+  (5 million), and attempts in a row without progress (10 000). Progress means a cheaper plan,
   or the least filled sheet emptier; an attempt accepted on a tie does not count. With no clock
   and a fixed seed, a run always gives the same plan. A plan already optimal but above the
   lower bound searches until one of these limits.
-- **Lower bound** (`sheet/bound.rs`): the best of three classic bounds, all in integers. Each is
-  valid with the kerf, every size grown by it, the sheet's too. A piece that may turn counts in
+- **Lower bound** on the sheets (`sheet/bound.rs`): the best of three classic bounds, all in
+  integers, on the smallest sheet every stock fits in. Each is valid with the kerf, every size
+  grown by it, the sheet's too. A piece that may turn counts in
   a class only if it belongs there either way.
   - **Projections** (Martello and Vigo's L1): pieces taller than half the sheet cannot be one
     above the other, so their lengths are bars to cut (the bars' L2); the same across.
@@ -130,9 +147,9 @@ which is how the grain is respected.
 ### The checker
 
 `linear::check` accepts a plan only if it cuts each item exactly as many times as its copies,
-every piece between the bar's trims, with at least a kerf between pieces. `sheet::check` checks
-the tree:
-- each root is the sheet within its trims;
+every piece between the bar's trims, with at least a kerf between pieces, and uses no more
+copies of a stock than there are. `sheet::check` checks the copies too, then the tree:
+- each root is its stock's sheet within its trims;
 - each split's parts start at the rectangle's start, follow one another with at least a kerf
   between them, end within it, and span it the other way;
 - each split is within the stages, or one past the last as a recut: a piece, and at most an
