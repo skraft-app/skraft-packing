@@ -500,6 +500,15 @@ mod tests {
     }
 
     #[test]
+    fn no_piece_takes_no_bar() {
+        for keep in [None, Some(0)] {
+            let mut inst = instance(1000, 4, &[]);
+            inst.keep = keep;
+            assert!(solve(&inst).unwrap().bars.is_empty());
+        }
+    }
+
+    #[test]
     fn triplets_fill_their_bars_exactly() {
         let mut rng = crate::rng::Rng(11);
         let (bar, kerf, bars) = (1000, 4, 30);

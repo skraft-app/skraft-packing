@@ -902,7 +902,8 @@ pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<
     let mut best = best_greedy(instance)?;
     let bound = cost_bound(instance);
     let done = |plan: &SheetPlan| instance.cost(plan) <= bound && instance.keep.is_none();
-    if done(&best) {
+    // No piece, no sheet: nothing to improve, even with offcuts to keep.
+    if best.sheets.is_empty() || done(&best) {
         return Ok(best);
     }
     if svc::worth_it(instance)
@@ -1102,6 +1103,15 @@ mod tests {
 
     fn leaf(x: Length, y: Length, length: Length, width: Length, content: Content) -> Cut {
         Cut { x, y, length, width, content }
+    }
+
+    #[test]
+    fn no_piece_takes_no_sheet() {
+        for keep in [None, Some((0, 0))] {
+            let stock = vec![SheetStock::format(1000, 500)];
+            let inst = SheetInstance { stock, kerf: 4, trim: 10, stages: None, first_cuts: FirstCuts::Any, keep, items: Vec::new() };
+            assert!(solve(&inst).unwrap().sheets.is_empty());
+        }
     }
 
     #[test]
