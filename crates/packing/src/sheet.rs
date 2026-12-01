@@ -863,6 +863,12 @@ pub struct SheetSettings {
     pub last_draw_budget: u64,
     /// How much offcut value the polish gives up for fewer cuts.
     pub polish_tolerance: f64,
+    /// How the ruin and recreate chooses its moves (`ruin.rs`): 0, always the same; 1, drawn
+    /// uniformly; 2, drawn by weights that move every `segment` attempts towards what each move
+    /// gave, by `reaction` (`adaptive.rs`).
+    pub moves: u32,
+    pub segment: u32,
+    pub reaction: f64,
 }
 
 impl Default for SheetSettings {
@@ -886,6 +892,9 @@ impl Default for SheetSettings {
             last_draws: 50,
             last_draw_budget: 20_000,
             polish_tolerance: 0.03,
+            moves: 0,
+            segment: 100,
+            reaction: 0.1,
         }
     }
 }

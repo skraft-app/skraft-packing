@@ -196,6 +196,9 @@ fn set_sheet(settings: &mut SheetSettings, assignment: &str) -> Result<(), Strin
         "last_draws" => s.last_draws = num(value)?,
         "last_draw_budget" => s.last_draw_budget = num(value)?,
         "polish_tolerance" => s.polish_tolerance = num(value)?,
+        "moves" => s.moves = num(value)?,
+        "segment" => s.segment = num(value)?,
+        "reaction" => s.reaction = num(value)?,
         _ => return Err(format!("{name}: no such sheet setting")),
     }
     Ok(())
