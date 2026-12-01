@@ -37,7 +37,8 @@ pub fn run(dir: &Path, sheets: bool, options: &Options) -> Result<Vec<Run>, Stri
     paths.sort();
     let mut runs = Vec::new();
     let mut workshop: Vec<(String, Workshop, Workshop)> = Vec::new();
-    for path in paths.into_iter() {
+    let chosen = paths.into_iter().enumerate().filter(|(i, _)| options.split.is_none_or(|s| i % 2 == s)).map(|(_, p)| p);
+    for path in chosen {
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let json: Value = serde_json::from_str(&text).map_err(|e| format!("{name}: {e}"))?;
@@ -56,7 +57,7 @@ pub fn run(dir: &Path, sheets: bool, options: &Options) -> Result<Vec<Run>, Stri
         }
     }
     if !workshop.is_empty() {
-        print_workshop(&workshop);
+        print_workshop(&workshop, &options.workshop);
     }
     Ok(runs)
 }
@@ -75,8 +76,8 @@ struct Workshop {
     largest_offcut: f64,
 }
 
-/// Ours against OCL's, in all, then cut list by cut list in `target/packing-bench/ocl-workshop.csv`.
-fn print_workshop(rows: &[(String, Workshop, Workshop)]) {
+/// Ours against OCL's, in all, then cut list by cut list in `path` (`<out>-workshop.csv`).
+fn print_workshop(rows: &[(String, Workshop, Workshop)], path: &Path) {
     let total = |f: &dyn Fn(&Workshop) -> f64, ours: bool| rows.iter().map(|(_, o, c)| f(if ours { o } else { c })).sum::<f64>();
     let line = |what: &str, f: &dyn Fn(&Workshop) -> f64| {
         let (o, c) = (total(f, true), total(f, false));
@@ -110,7 +111,6 @@ fn print_workshop(rows: &[(String, Workshop, Workshop)]) {
             c.largest_offcut
         ));
     }
-    let path = Path::new("target/packing-bench/ocl-workshop.csv");
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }

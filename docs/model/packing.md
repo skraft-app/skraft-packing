@@ -284,7 +284,7 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
 - **The workshop, against OpenCutList** (`ocl-sheets`): the harvest keeps OpenCutList's
   layouts too, and the bench sets ours against them: saw cuts (the trims' apart), their
   length, the offcuts and the largest one, in all and per cut list
-  (`target/packing-bench/ocl-workshop.csv`).
+  (`<out>-workshop.csv`, next to `--out`: `target/packing-bench/results-workshop.csv`).
 - **Costed sets** (`sheet-cintra-*`, `ocl-*`): the plan's cost is measured against the best known cost
   and the cost bound, rather than its sheets; `=ref` then counts the plans at or under the
   reference, and the « +1 » and « +2… » columns do not apply.
@@ -293,8 +293,11 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   reference's), how many references the lower bound reaches (`lb=ref`: there, a plan at the
   reference is proven optimal), and the mean and maximum time. It also writes one row per instance to
   `target/packing-bench/results.csv`. A plan that is not valid fails the run.
-- **Options**: `--first <n>` runs only the first `n` instances of each set. `--passes`,
-  `--pattern-nodes`, `--budget` and `--local-budget` set the bars' searches, `--sheet-budget`
-  and `--sheet-stall` the sheets'.
+- **Options**: `--first <n>` runs only the first `n` instances of each set; `--split train`
+  (or `test`) every other one, the even (or odd) ones. `--passes`, `--pattern-nodes`, `--budget`
+  and `--local-budget` set the bars' searches; `--sheet name=value` any of the sheets' settings
+  (`SheetSettings`: the budgets and stalls, and how the searches search — the ruin and
+  recreate's blink, share, most and shake, the value correction's power sweep, the last sheets'
+  groups, the polish's tolerance).
 - `skraft-packing` is built at `opt-level = 3` in the dev profile as well, so the bench's times
   mean something without a release build.

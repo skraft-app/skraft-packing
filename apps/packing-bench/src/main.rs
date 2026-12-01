@@ -11,7 +11,10 @@
 //! `target/packing-bench/results.csv`, one row per instance), `--first <n>` (the first `n`
 //! instances of each set); the bars' searches: `--passes`, `--pattern-nodes`, `--budget`,
 //! `--local-budget` (`LinearSettings`); the sheets' search: `--sheet-budget`, `--sheet-stall`,
-//! `--sheet-stall-at-bound`, `--sheet-svc-passes`, `--sheet-svc-budget`, `--sheet-last-budget` (`SheetSettings`).
+//! `--sheet-stall-at-bound`, `--sheet-svc-passes`, `--sheet-svc-budget`, `--sheet-last-budget`,
+//! or any of `SheetSettings`' fields by `--sheet name=value`; `--split train|test` runs every
+//! other instance of each set, the even or the odd ones (`scripts/packing-tune.py` tunes the
+//! settings on the former, tests them on the latter).
 //!
 //! Each plan is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
@@ -158,8 +161,44 @@ const SETS: &[Set] = &[
 /// What the options change: how many instances per set, the solvers' settings.
 struct Options {
     first: usize,
+    /// Every other instance of each set: the even ones (0, to tune settings on) or the odd
+    /// ones (1, to test them on); `None`: all.
+    split: Option<usize>,
     linear: LinearSettings,
     sheet: SheetSettings,
+    /// Where the real cut lists' workshop figures go, next to `--out`.
+    workshop: PathBuf,
+}
+
+/// Sets a sheet setting by its field's name, as `--sheet name=value` gives it.
+fn set_sheet(settings: &mut SheetSettings, assignment: &str) -> Result<(), String> {
+    let (name, value) = assignment.split_once('=').ok_or_else(|| format!("{assignment}: not name=value"))?;
+    fn num<T: std::str::FromStr>(value: &str) -> Result<T, String> {
+        value.parse().map_err(|_| format!("{value}: not a number"))
+    }
+    let s = settings;
+    match name {
+        "budget" => s.budget = num(value)?,
+        "stall" => s.stall = num(value)?,
+        "stall_at_bound" => s.stall_at_bound = num(value)?,
+        "svc_passes" => s.svc_passes = num(value)?,
+        "svc_budget" => s.svc_budget = num(value)?,
+        "last_budget" => s.last_budget = num(value)?,
+        "seed" => s.seed = num(value)?,
+        "blink" => s.blink = num(value)?,
+        "ruin_share" => s.ruin_share = num(value)?,
+        "ruin_most" => s.ruin_most = num(value)?,
+        "shake" => s.shake = num(value)?,
+        "power_sweep" => s.power_sweep = num(value)?,
+        "power_top" => s.power_top = num(value)?,
+        "power_jitter" => s.power_jitter = num(value)?,
+        "last_most" => s.last_most = num(value)?,
+        "last_draws" => s.last_draws = num(value)?,
+        "last_draw_budget" => s.last_draw_budget = num(value)?,
+        "polish_tolerance" => s.polish_tolerance = num(value)?,
+        _ => return Err(format!("{name}: no such sheet setting")),
+    }
+    Ok(())
 }
 
 /// An option's number; a missing or unreadable one panics, as befits a developer tool.
@@ -189,13 +228,35 @@ fn main() -> ExitCode {
     let mut data = PathBuf::from("target/packing-data");
     let mut out = PathBuf::from("target/packing-bench/results.csv");
     let mut wanted: Vec<String> = Vec::new();
-    let mut options = Options { first: usize::MAX, linear: LinearSettings::default(), sheet: SheetSettings::default() };
+    let mut options = Options {
+        first: usize::MAX,
+        split: None,
+        linear: LinearSettings::default(),
+        sheet: SheetSettings::default(),
+        workshop: PathBuf::new(),
+    };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--data" => data = args.next().map(PathBuf::from).unwrap_or(data),
             "--out" => out = args.next().map(PathBuf::from).unwrap_or(out),
             "--first" => options.first = number(args.next()),
+            "--split" => {
+                options.split = match args.next().as_deref() {
+                    Some("train") => Some(0),
+                    Some("test") => Some(1),
+                    other => {
+                        eprintln!("--split train or test, not {other:?}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            "--sheet" => {
+                if let Err(error) = set_sheet(&mut options.sheet, &args.next().unwrap_or_default()) {
+                    eprintln!("{error}");
+                    return ExitCode::FAILURE;
+                }
+            }
             "--passes" => options.linear.passes = number(args.next()),
             "--pattern-nodes" => options.linear.pattern_nodes = number(args.next()),
             "--budget" => options.linear.budget = number(args.next()),
@@ -208,7 +269,7 @@ fn main() -> ExitCode {
             "--sheet-last-budget" => options.sheet.last_budget = number(args.next()),
             "-h" | "--help" => {
                 eprintln!(
-                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] \
+                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] [--split train|test] [--sheet name=value]… \
                      [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--sheet-budget <n>] [--sheet-stall <n>] [--sheet-stall-at-bound <n>] [--sheet-svc-passes <n>] [--sheet-svc-budget <n>] [--sheet-last-budget <n>] [set…]"
                 );
                 eprintln!("sets: {}", SETS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
@@ -217,6 +278,7 @@ fn main() -> ExitCode {
             _ => wanted.push(arg),
         }
     }
+    options.workshop = out.with_file_name(format!("{}-workshop.csv", out.file_stem().and_then(|s| s.to_str()).unwrap_or("results")));
     if let Some(unknown) = wanted.iter().find(|w| !SETS.iter().any(|s| s.name == w.as_str())) {
         eprintln!("unknown set {unknown}; sets: {}", SETS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
         return ExitCode::FAILURE;
@@ -316,7 +378,9 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
         }
     };
     let mut runs = Vec::with_capacity(instances.len());
-    for (instance, base, best_known) in instances.into_iter().take(options.first) {
+    let split = |i: &usize| options.split.is_none_or(|s| i % 2 == s);
+    let chosen = instances.into_iter().enumerate().filter(|(i, _)| split(i)).map(|(_, x)| x);
+    for (instance, base, best_known) in chosen.take(options.first) {
         let items = read_csv(&with_suffix(&base, "_items.csv"))?;
         let bins = read_csv(&with_suffix(&base, "_bins.csv"))?;
         let bin = bins.first().ok_or_else(|| format!("{instance}: no bin"))?;
