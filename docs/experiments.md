@@ -24,15 +24,17 @@ What is left to do, with where it stands; an entry below says how it came to sta
 - **Dense sheets**: on a sheet 85 % full, OpenCutList gets both fewer cuts and a larger offcut
   (93 cuts, 0.272 m² against our 101, 0.240). Shelf heuristics are spent
   (`attempt/dense-shelves`); what is left is a search over strips with backtracking, as
-  PackingSolver's tree search — not the generic beam of `attempt/tree-search`.
-- **Bars**: Falkenauer T stays one bar above on 76 of 80 (triplets filling a bar exactly: an
-  exact search on triplets, not pricing); the bars' settings were never raced
-  (`scripts/packing-tune.py` knows the sheets' only); the real corpus has 2 bar cut lists only.
+  PackingSolver's tree search — not the generic beam of `attempt/tree-search`. It now costs
+  sheets too: one too many on 3 real cut lists of 210, 89-92 % full in OpenCutList's plans.
+- **Bars**: 4 of Falkenauer T's 80 stay one bar above, the triplets' search out of budget; bars
+  to fill exactly other than by threes have no such search. The settings' race found nothing
+  better, before the corpus grew from 2 real bar cut lists to 51, all at OpenCutList's cost.
 - **Proofs**: 5 of the 47 real sheet cut lists stay unproven (bound one sheet below), searching
   to the stall, under a second each; an LP-type bound (column generation) would prove them —
   comfort more than gain. The exact one-sheet proof costs too much (`attempt/one-sheet-proof`).
-- **The corpus**: 49 real cut lists from 11 models, all one stock format: more models, several
-  formats and offcuts on the shelf would judge what the literature cannot.
+- **The corpus**: 261 distinct real cut lists (210 sheet, 51 bar) from 51 projects. The 51 bar
+  lists have one stock type each: several formats and offcuts on the shelf would judge what the
+  literature cannot.
 - **The bars' references**: Scholl, Schwerin and Wäscher are judged against our lower bound,
   their optima being known (BPPLIB): loaded as best known values, the bench would tell their true
   gap, smaller than it says.
@@ -219,3 +221,46 @@ sheet, the next least filled) and three recreates (largest, longest first, any o
 +6-7 % time. On 36 instances per set, random ruins with every recreate looked better (0.00588
 against 0.00600); on the whole half 0.01148. The whole-sheet ruins hurt; varied recreates give
 slightly better offcuts and cuts but lose sheets. Branch `attempt/alns`.
+
+## 2026-12-01 — Automatic tuning of the bars' settings — kept (the tool), defaults unchanged
+
+The power's sweep, top and jitter, the bars emptied and the sideways exchanges made settings
+(85f763c), the same defaults: the same bars or cost on all 1829 instances. `packing-tune.py --problem bars`
+(ee8d93c): 32 configurations × 2 seeds, 36 instances per set, then 16 on the whole training half (two
+rounds only: small ones put the sheets' defaults out by luck). None beats the defaults:
+0.0022302 against the best drawn's 0.0022330 (equal once rounded as the tool ranks them, its
+tie then broken by time) — 553 passes, top 1.84, 6 bars emptied: Falkenauer T 77 → 75 bars in
+excess but Gschwind 389 → 461, both seeds together. Nothing went to the test half. Raced
+before the triplets below. Half the score is one real cut list, at the reference throughout.
+
+## 2026-12-01 — Bars: triplets filling bars exactly — kept
+
+(91838f8) A depth-first exact cover by triplets, when three pieces a bar leave no waste: the piece
+with the fewest pairs completing it first, the pairs with the rarest piece first, restarts every
+1000 nodes, 200 M groups looked at. Falkenauer T, at the bound: training 2 → 38 of 40 (both
+seeds), test 2 → 38 of 40, so 4 → 76 of 80; about 6-8 times faster (loaded machine). Every other
+set has the same bars or cost on each instance, training and test (default seed). In a prototype,
+the longest piece first found 45 of 80, the most constrained one 56; on the 20 of 501 pieces,
+the pairs by the longest second piece found 0-2, by the rarest 11-20. Its settings barely
+differ (a few instances) and were not tuned further. The prototype ran on all 80 instances: on
+this set, the test half is no independent confirmation. It only applies to one format without
+limit and no waste at all: little is expected on real cut lists.
+
+## 2026-12-01 — More real cut lists, bars among them — kept
+
+99 models with a dimensional material, found in their files without opening them; backups among
+them. 405 files written (307 sheet, 98 bar), 454 with the 49 there were; 9 groups had no stock
+size. By identical input, 261 are distinct (210 sheet, 51 bar; the 49 were 44). Distinct lists,
+the whole corpus (no split): bars 51/51 at OpenCutList's cost, 43 proven, with the triplets or
+without; only 13 have 20 pieces or more, 18 have 5 or fewer: they hardly tell solvers apart.
+Sheets 207/210 at OpenCutList's cost, 198 of its costs proven; the 3 others take one sheet more,
+OpenCutList's plans proven optimal there. Cuts +1.4 %, sum of the largest offcuts −1.3 %.
+A cut list none of whose pieces fits a sheet made the sheets' solver panic, before this work
+too: without pieces and with offcuts to keep, the ruin and recreate looked for a sheet to empty.
+`solve_with` now returns the empty plan (573b17c); the 49 lists keep the same costs and workshop figures.
+
+The bench now skips the copies and splits the real cut lists by project (129ca83): 98 models make 51
+projects; training 135 sheet and 25 bar lists, test 75 and 26. Earlier training and test
+measures on real cut lists (the sheets' tuning and the ALNS trials among them) used the former
+halves, copies included: not directly comparable. Of the 3 lists missed, 1 is in training, 2 in
+test.
