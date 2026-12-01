@@ -6,8 +6,13 @@
 //! sheet above the best often only needs its few emptiest sheets dealt again in the right way.
 //! One format only: with several, which sheet to free is a matter of costs.
 
-use super::{Cut, Sheet, SheetInstance, SheetPlan, lay_out};
+use super::{Cut, Sheet, SheetInstance, SheetPlan, exact, lay_out};
 use crate::Cost;
+
+/// A sheet the greedy does not lay out is searched exactly (`exact`) up to so many pieces, so many
+/// rectangles visited.
+const EXACT_PIECES: usize = 8;
+const EXACT_RECTANGLES: u64 = 10_000;
 
 /// The most sheets dealt again at once (6 rather than 4: three more 3NHO instances at their best
 /// known value, one more UO).
@@ -101,7 +106,11 @@ impl Search<'_> {
             }
             let mut items = self.sheets[s].clone();
             items.push(item);
-            let Some(cut) = lay_out(self.instance, &mut items, 0, self.spent) else { continue };
+            let greedy = lay_out(self.instance, &mut items, 0, self.spent);
+            let cut = greedy.or_else(|| {
+                (items.len() <= EXACT_PIECES).then(|| exact::lay_out(self.instance, &items, 0, EXACT_RECTANGLES, self.spent)).flatten()
+            });
+            let Some(cut) = cut else { continue };
             let (old_items, old_cut) = (std::mem::replace(&mut self.sheets[s], items), self.cuts[s].replace(cut));
             self.area[s] += area;
             if self.deal(i + 1, s) {

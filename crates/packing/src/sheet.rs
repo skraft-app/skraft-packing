@@ -6,6 +6,7 @@
 //! (decision 0063): the placements follow from it.
 
 mod bound;
+mod exact;
 mod last;
 mod ruin;
 mod svc;
