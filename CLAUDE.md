@@ -1,0 +1,55 @@
+# skraft-packing
+
+The cutting-plan solvers of [Skraft](https://github.com/skraft-app/skraft): lengths laid on bars,
+parts on sheets by guillotine cuts, their bounds, a checker, and the bench that measures them
+against the literature and against OpenCutList's (PackingSolver's) plans of real cut lists.
+Pure Rust, no dependency, native and WebAssembly. How it works: [docs/model/packing.md](docs/model/packing.md);
+what was tried: [docs/experiments.md](docs/experiments.md); why our own solver:
+[docs/decisions/](docs/decisions/).
+
+## Build, run, test
+
+- `cargo build --workspace`, `cargo test --workspace`. The solvers are built optimised in the dev
+  profile too: the bench's times mean something without `--release`.
+- `scripts/packing-data.sh` fetches the literature's instances into `target/packing-data`;
+  `scripts/packing-ocl.sh` harvests real cut lists from SketchUp models (OpenCutList and the
+  Claude Bridge extension) into `target/packing-data/ocl` — they are the user's: never commit
+  them, nor any model, material, part or client name.
+- `target/debug/skraft-packing-bench [set…]`: the bench (`--first`, `--split train|test`,
+  `--sheet name=value`, …: the head of `apps/packing-bench/src/main.rs`).
+- `scripts/packing-tune.py`: races the sheets' settings on the training half.
+
+## Skraft depends on it
+
+Skraft takes the crate `skraft-packing` by a git dependency pinned to a commit. Its public API
+(`linear`, `sheet`: instances, settings, `solve`, plans and cut trees, `cuts`, `offcuts`,
+`check`, the bounds) changes only with Skraft in mind: a breaking change says so in its commit,
+and Skraft moves its pin in the same breath. Prices and standard sizes are the material's, in
+Skraft's model (its decision 0064): here, a stock has one integer cost, nothing more.
+
+## Experiments
+
+An idea for the solvers is an experiment until the bench says otherwise:
+
+- **Measure before and after**, on the bench's training half (`--split train`), with two seeds:
+  quality first (the excess over the reference; on the real cut lists, then the largest
+  offcut, then the cuts), time as a limit. Never judge on a few instances per set: twice, 36
+  per set picked a loser the whole half put last.
+- **A change meant to be neutral keeps the plans identical**: compare per instance.
+- **The test half (`--split test`) only confirms** a winner; nothing is tuned on it.
+- **Times need a quiet machine**: check `uptime` before trusting them.
+- **What does not gain is dropped**: its code goes to a branch `attempt/<name>`, one commit
+  whose message gives the measures; the work goes back to `main`.
+- **Every experiment, kept or dropped, gets its entry** in `docs/experiments.md`: the idea, the
+  measures, the decision, its commit or branch. A kept one also updates the design page
+  (present state, with a short *Why*), in the same change.
+
+## Conventions
+
+- Docs and code comments in English. Code comments cite the design page by its path
+  (`docs/model/packing.md#sheets`).
+- Integers for lengths and costs; no clock in the solvers: work budgets and a seed, so that a
+  run always gives the same plan.
+- Commits: `Area: what changes` (`Packing:`, `Bench:`, `Scripts:`, `Docs:`), at most 72
+  characters, present tense, one change per commit; a body for the why, never the diff
+  retold. No attribution line of any assistant.
