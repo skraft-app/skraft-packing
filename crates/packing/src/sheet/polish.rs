@@ -1,6 +1,7 @@
 //! The offcuts of each sheet made as large as can be, once the sheets are chosen
 //! (docs/model/packing.md#sheets): each sheet's pieces laid out again on its stock under every
-//! order, choice and split of the greedy, by the value correction's strips and stacks, and
+//! order, choice and split of the greedy, by the value correction's strips and stacks, by
+//! shelves, and
 //! squeezed into the shortest (or narrowest) band of the sheet the greedy fits them in, the rest
 //! one offcut from edge to edge — as PackingSolver's leftovers objective does with the last bin.
 //! The layout keeping the most offcut value wins, the one with the fewest cuts among those within
@@ -31,6 +32,7 @@ pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan) {
             candidates.extend(squeezed(instance, sheet.stock, &items, along_x));
         }
         candidates.extend(super::svc::lay_out(instance, sheet.stock, &items));
+        candidates.extend(super::svc::shelves(instance, sheet.stock, &items));
         // The most offcut value, give or take the tolerance, then the fewest cuts.
         let scored: Vec<(i128, usize, Cut)> = candidates.into_iter().map(|cut| (value(&cut), cut.cuts().len(), cut)).collect();
         let top = scored.iter().map(|c| c.0).max().unwrap_or(0) as f64;

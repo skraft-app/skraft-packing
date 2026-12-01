@@ -186,11 +186,18 @@ which is how the grain is respected.
      laid out again under the greedy's 108 settings, and squeezed into the shortest band of the
      sheet along its length, then its width (by bisection, the band's first cuts its way), the
      rest one offcut from edge to edge; also by the value correction's strips and stacks
-     (`svc::lay_out`), when they hold them all. The layout keeping the most offcut value wins,
+     (`svc::lay_out`), and by shelves (`svc::shelves`), when they hold them all. Shelves are
+     strips across the sheet, each cut into stacks piling pieces no wider — as wide first —,
+     the deepest (or largest) pieces first, lying or standing; a strip is as deep as its first
+     piece, or as the pieces left as wide take piled over as many stacks as the strip holds, so
+     that pieces share the stacks' cuts as PackingSolver's do; the fewest cuts of both ways
+     and 8 variants. The layout keeping the most offcut value wins,
      the one with the fewest saw cuts among those within 3 % of it. **Why**:
      the searches choose the sheets; with few — one, often, in a workshop — the layout is all
      there is left, and the greedy's splits, deciding by the leftovers' sizes alone, never
-     stack the pieces in a band across the sheet. PackingSolver's leftovers objective
+     stack the pieces in a band across the sheet nor pile them; on the real cut lists, its
+     sheets had 40-50 % more cuts of stages 1 and 2 than PackingSolver's, 30 % fewer of stage
+     3. Shelves are not tried within the search: five times the time for a little offcut. PackingSolver's leftovers objective
      squeezes its last bin the same way.
 - **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
   (5 million; the last sheets' search has its own budget), and attempts in a row without progress (10 000). Progress means a cheaper plan,

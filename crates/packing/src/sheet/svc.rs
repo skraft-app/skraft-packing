@@ -578,6 +578,144 @@ pub(super) fn lay_out(instance: &SheetInstance, t: usize, items: &[usize]) -> Op
     }))
 }
 
+/// The pieces `items` on one sheet of stock `t` by shelves, if they all fit: strips across the
+/// sheet as deep as their deepest piece, each cut into stacks, a stack piling pieces no wider —
+/// as wide first — so that they share its cuts (docs/model/packing.md#sheets). Of both ways the
+/// first cuts may run and two orders, the layout with the fewest cuts.
+pub(super) fn shelves(instance: &SheetInstance, t: usize, items: &[usize]) -> Option<Cut> {
+    // A kind per item of the sheet: its pieces are interchangeable.
+    let mut ids: Vec<usize> = items.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    let kinds: Vec<Kind> = ids
+        .iter()
+        .map(|&i| {
+            let it = &instance.items[i];
+            Kind { length: it.length, width: it.width, rotate: it.rotate, items: Vec::new() }
+        })
+        .collect();
+    let pieces: Vec<usize> = items.iter().map(|i| ids.binary_search(i).expect("its kind")).collect();
+    let inner = instance.inner(t);
+    let ways: &[bool] = match instance.first_cuts {
+        FirstCuts::AcrossWidth => &[true],
+        FirstCuts::AcrossLength => &[false],
+        FirstCuts::Any => &[true, false],
+    };
+    let piles = instance.stages.is_none_or(|n| n >= 3);
+    let mut best: Option<(usize, Cut)> = None;
+    for &along_y in ways {
+        let (length, depth) = if along_y { (inner.l, inner.w) } else { (inner.w, inner.l) };
+        for variant in 0..8 {
+            let (by_area, standing, deep) = (variant & 1 == 1, variant & 2 == 2, variant & 4 == 4);
+            if deep && !piles {
+                continue;
+            }
+            let Some(layout) = shelve(&kinds, &pieces, along_y, length, depth, instance.kerf, piles, Shelving { by_area, standing, deep })
+            else {
+                continue;
+            };
+            let cut = build(&kinds, instance.kerf, &layout, (inner.x, inner.y), (inner.l, inner.w), &mut |k| ids[k]);
+            let cuts = cut.cuts().len();
+            if best.as_ref().is_none_or(|b| cuts < b.0) {
+                best = Some((cuts, cut));
+            }
+        }
+    }
+    best.map(|(_, cut)| cut)
+}
+
+/// How a shelving lays its pieces: the largest first rather than the deepest, standing as deep
+/// as they may rather than lying, strips as deep as a pile of the pieces alike.
+#[derive(Clone, Copy)]
+struct Shelving {
+    by_area: bool,
+    standing: bool,
+    deep: bool,
+}
+
+/// The shelves of `pieces` (their kinds), the strips along `length` one past the other within
+/// `depth`; `None` if one does not fit. The deepest pieces first (or the largest, `by_area`),
+/// each lying as shallow as it may: piled in a stack as wide, else in a wider one, else in a new
+/// stack of a strip, else in a new strip as deep as it.
+#[allow(clippy::too_many_arguments)]
+fn shelve(
+    kinds: &[Kind],
+    pieces: &[usize],
+    along_y: bool,
+    length: Length,
+    depth: Length,
+    kerf: Length,
+    piles: bool,
+    Shelving { by_area, standing, deep }: Shelving,
+) -> Option<Layout> {
+    // Each piece lying as shallow as it may (or standing as deep), as long as it fits.
+    let mut laid: Vec<(usize, bool, Length, Length)> = Vec::with_capacity(pieces.len());
+    for &k in pieces {
+        let (turned, (a, c)) = kinds[k]
+            .orientations()
+            .map(|o| (o, in_strip(&kinds[k], o, along_y)))
+            .filter(|&(_, (a, c))| a <= length && c <= depth)
+            .min_by_key(|&(_, (a, c))| if standing { (-c, a) } else { (c, -a) })?;
+        laid.push((k, turned, a, c));
+    }
+    if by_area {
+        laid.sort_by_key(|&(k, _, a, c)| (std::cmp::Reverse(a as i128 * c as i128), k));
+    } else {
+        laid.sort_by_key(|&(k, _, a, c)| (std::cmp::Reverse(c), std::cmp::Reverse(a), k));
+    }
+    // Each strip with the length its stacks take, each stack with the depth its piles take.
+    let mut strips: Vec<(Strip, Length, Vec<Length>)> = Vec::new();
+    let mut room = depth + kerf;
+    for (n, &(k, turned, a, c)) in laid.iter().enumerate() {
+        // Piled: in a stack as wide, else the narrowest wider one.
+        let pile = if piles {
+            strips
+                .iter()
+                .enumerate()
+                .flat_map(|(s, (strip, _, used))| {
+                    strip.stacks.iter().enumerate().filter_map(move |(i, stack)| {
+                        (a <= stack.width && used[i] + kerf + c <= strip.depth).then_some((stack.width - a, s, i))
+                    })
+                })
+                .min()
+        } else {
+            None
+        };
+        if let Some((_, s, i)) = pile {
+            let (strip, _, used) = &mut strips[s];
+            let stack = &mut strip.stacks[i];
+            match stack.piles.last_mut() {
+                Some(p) if p.kind == k && p.turned == turned => p.count += 1,
+                _ => stack.piles.push(Pile { kind: k, turned, count: 1 }),
+            }
+            used[i] += kerf + c;
+            continue;
+        }
+        // A new stack in the first strip with the length and the depth for it.
+        let stack = Stack { width: a, piles: vec![Pile { kind: k, turned, count: 1 }], under: None, beside: Vec::new() };
+        if let Some((strip, taken, used)) = strips.iter_mut().find(|(strip, taken, _)| c <= strip.depth && taken + kerf + a <= length) {
+            strip.stacks.push(stack);
+            *taken += kerf + a;
+            used.push(c);
+            continue;
+        }
+        // A new strip as deep as the piece; or, `deep`, as deep as the pieces left as wide take
+        // piled, spread over as many stacks as the strip holds.
+        if c + kerf > room {
+            return None;
+        }
+        let mut strip_depth = c;
+        if deep {
+            let piled: Length = laid[n..].iter().filter(|p| p.2 == a).map(|p| p.3 + kerf).sum();
+            let per_row = ((length + kerf) / (a + kerf)).max(1);
+            strip_depth = ((piled + per_row - 1) / per_row - kerf).clamp(c, room - kerf);
+        }
+        room -= strip_depth + kerf;
+        strips.push((Strip { depth: strip_depth, stacks: vec![stack], tail: None }, a, vec![c]));
+    }
+    Some(Layout { along_y, strips: strips.into_iter().map(|(strip, _, _)| strip).collect(), rest: None })
+}
+
 /// The sheets of the patterns used, each kind's pieces handed out item by item.
 fn materialise(instance: &SheetInstance, kinds: &[Kind], uses: &[(Pattern, u64)]) -> SheetPlan {
     let mut next = vec![0usize; kinds.len()];
@@ -737,5 +875,26 @@ mod tests {
         assert_eq!(pattern.counts, vec![1, 1, 2]);
         let plan = materialise(&instance, &kinds, &[(pattern, 1)]);
         assert_eq!(check(&instance, &plan), Ok(()));
+    }
+
+    #[test]
+    fn shelves_pile_pieces_alike_to_share_cuts() {
+        // Ten 477 × 378 pieces on a 2520 × 1850 sheet, trimmed by 15, a kerf of 5: one strip
+        // two pieces deep, five stacks of two — OpenCutList's plan, 11 cuts (two strips of five
+        // side by side would take 12).
+        let instance = SheetInstance {
+            stock: vec![SheetStock::format(2520, 1850)],
+            kerf: 5,
+            trim: 15,
+            stages: Some(3),
+            first_cuts: FirstCuts::Any,
+            keep: None,
+            items: vec![SheetItem { length: 477, width: 378, copies: 10, rotate: true }],
+        };
+        let cut = shelves(&instance, 0, &[0; 10]).expect("they fit");
+        assert_eq!(check(&instance, &SheetPlan { sheets: vec![Sheet { stock: 0, cut: cut.clone() }] }), Ok(()));
+        let cuts = cut.cuts();
+        let by_stage = |n: u32| cuts.iter().filter(|c| c.stage == n).count();
+        assert_eq!((by_stage(1), by_stage(2), by_stage(3)), (1, 5, 5));
     }
 }
