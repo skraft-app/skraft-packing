@@ -185,9 +185,11 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
         "vertical" => FirstCuts::AcrossLength,
         _ => FirstCuts::Any,
     };
+    // OCL's sizes to keep, else every offcut: the largest made as large as can be, as
+    // PackingSolver's leftovers objective does.
     let keep = match (parameters.get("keep_width"), parameters.get("keep_height")) {
         (Some(l), Some(w)) => Some((units.length(l), units.length(w))),
-        _ => None,
+        _ => Some((0, 0)),
     };
     let items = instance["item_types"]
         .as_array()

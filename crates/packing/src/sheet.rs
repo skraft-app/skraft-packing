@@ -28,7 +28,9 @@ pub struct SheetInstance {
     /// Which way the first stage's cuts run.
     pub first_cuts: FirstCuts,
     /// The smallest offcut worth keeping, its length and width either way: at equal cost, the
-    /// plan whose kept offcuts are largest is preferred (decision 0063).
+    /// plan whose kept offcuts are largest is preferred (decision 0063). A workshop's cut list
+    /// keeps every offcut, `Some((0, 0))`, so that the largest is made as large as can be;
+    /// `None` counts the sheets alone, as the literature does.
     pub keep: Option<(Length, Length)>,
     pub items: Vec<SheetItem>,
 }

@@ -36,7 +36,10 @@ never reads the document.
   first; a sheet's pieces are laid out again on the new stock.
 - **Offcuts kept** (`keep`: a length for bars; a length and a width, either way, for sheets).
   An offcut at least that size is worth keeping: past a bar's last piece and the cut after it,
-  or a sheet tree's offcut leaf. `kept_offcuts` lists a plan's. **At equal cost only**, a plan
+  or a sheet tree's offcut leaf. `kept_offcuts` lists a plan's. A workshop's cut list keeps
+  every offcut, `Some((0, 0))`, so that at equal cost the largest is as large as can be, as
+  OpenCutList's « bin packing with leftovers »; `None` counts sheets alone, as the literature
+  (decision 0063, amended). **At equal cost only**, a plan
   is better when the sum of its kept offcuts' lengths or areas squared is larger: the waste
   gathered in few, large offcuts. A kept offcut never makes a plan dearer. With offcuts to
   keep, the searches do not stop at the cost bound, since a plan at the bound may still keep
@@ -261,6 +264,10 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   else its area; pieces no stock holds are left out, as OpenCutList leaves them unplaced.
   **Why** OpenCutList's worker rather than a cut list export: the instance is then exactly
   what PackingSolver solves in the workshop, settings and grain groups included.
+- **The workshop, against OpenCutList** (`ocl-sheets`): the harvest keeps OpenCutList's
+  layouts too, and the bench sets ours against them: saw cuts (the trims' apart), their
+  length, the offcuts and the largest one, in all and per cut list
+  (`target/packing-bench/ocl-workshop.csv`).
 - **Costed sets** (`sheet-cintra-*`, `ocl-*`): the plan's cost is measured against the best known cost
   and the cost bound, rather than its sheets; `=ref` then counts the plans at or under the
   reference, and the « +1 » and « +2… » columns do not apply.

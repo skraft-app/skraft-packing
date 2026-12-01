@@ -1,7 +1,7 @@
 # Cutting plans: a cut tree, stages, stock at a cost, offcuts kept
 
 - Status: accepted (2026-11-30; built: cut tree, trims, stages, stock at a cost, offcuts kept;
-  amended 2026-12-01: the far trims)
+  amended 2026-12-01: the far trims, every offcut kept by default)
 - Design: [Cutting plans](../model/packing.md)
 - Follows [0062](0062-cutting-plans-our-own-solver-measured-against-packingsolver.md)
 
@@ -45,7 +45,11 @@ where a piece reaches it (amended 2026-12-01, as OpenCutList's plans).
 
 **Offcuts kept**: a minimal length and width define an offcut worth keeping. At equal cost, the
 solver prefers the plan whose kept offcuts are largest: the sum of their areas squared, as
-PackingSolver's leftover value. A kept offcut never makes a plan more expensive.
+PackingSolver's leftover value. A kept offcut never makes a plan more expensive. A workshop's
+cut list keeps every offcut by default (a minimum of 0 × 0), so that at equal cost the largest
+is made as large as can be, as OpenCutList's « bin packing with leftovers »; the literature's
+sets keep none, counting sheets alone (amended 2026-12-01: on OpenCutList's real cut lists,
+equal in sheets, its largest offcut was larger on 46 of 47).
 
 **In steps**, each measured on the bench (the literature's sets keep their meaning: one format,
 no trim, unlimited stages):
