@@ -25,8 +25,9 @@ What is left to do, with where it stands; an entry below says how it came to sta
   can; one real cut list of 210 still takes one too many (92 % full in OpenCutList's plan). At as
   many sheets, the waste is gathered on the last one, but the largest offcut is still smaller
   than OpenCutList's on 55 of 210 real lists (larger on 24, seed 1). The search has not been
-  tried for one sheet's layout in the polish, nor with several formats. Its time could come
-  down.
+  tried for one sheet's layout in the polish, nor with several formats. Its
+  peak memory about doubled on the literature when it was made faster (55e3f5f): UO 338 → 696 MB,
+  3NHO 367 → 660; not yet looked into.
 - **Bars**: 4 of Falkenauer T's 80 stay one bar above, the triplets' search out of budget; bars
   to fill exactly other than by threes have no such search. The settings' race found nothing
   better, before the corpus grew from 2 real bar cut lists to 51, all at OpenCutList's cost.
@@ -337,3 +338,28 @@ the conversion below.
 Dropped: converting the areas to floats through 64 bits. Four alternated runs each: +0.8 % and
 +0.5 % instructions (3NHO, real lists), +0.3 % and −1.0 % cycles, within the noise. Counting
 instructions (`/usr/bin/time -l`) told versions apart on a loaded machine where times did not.
+
+## 2026-12-01 — Sheets: the greedy's runs — kept
+
+Counted in an instrumented copy, on samples of training: 69 (3NHR) to 95 % (Cintra 2NHR) of the
+greedy's runs from `lay_out` repeated a failure of the same solve. Two changes:
+
+- The failures remembered (c14770c), each whole, with its stock, counting its work again.
+  Instructions: real cut lists −36 %, 60 instances of UO −43 %, 3NHO −44 %, 3NHR −45 %, 4 of
+  Cintra 2NHR −30 %, 6 of Imahori −12 %.
+- The sheets too full for a piece passed over, each slot's rectangle at hand (b77adaf), on top:
+  Imahori −39 %, in unlimited stages −38 %, Cintra 2NHR −28 %, UO and real cut lists −1 %.
+
+Neutral, both together: on every sheet set, both halves, two seeds, the same cost on all 2478
+instances and the same workshop figures as before 55e3f5f. CPU time per seed, 55e3f5f included:
+1410 / 1413 → 743 / 745 s, not run side by side, on a machine whose load varied: an order.
+
+Peak memory (`peak memory footprint`), whole sets, one run each, before 55e3f5f / since / with
+these: UO 338 / 696 / 700 MB, 3NHO 367 / 660 / 700, real cut lists 236 / 209 / 214, the others'
+three stages 122 / 156 / 156. The failures add little (3NHR's first 60 of training, three runs
+each: about 43 → 45 MB); the rise is 55e3f5f's, which was checked for its plans and
+instructions, not its memory. It varies between runs of one binary, up to 100 MB on UO.
+
+Not tried: skipping the second order when it gives the first's sequence (7 to 34 % of the runs,
+likely mostly the failures above). Counted and left: a check of the areas before the first run
+(0 to 5 %).
