@@ -1,6 +1,7 @@
 # Cutting plans: a cut tree, stages, stock at a cost, offcuts kept
 
-- Status: accepted (2026-11-30; built: cut tree, trims, stages, stock at a cost, offcuts kept)
+- Status: accepted (2026-11-30; built: cut tree, trims, stages, stock at a cost, offcuts kept;
+  amended 2026-12-01: the far trims)
 - Design: [Cutting plans](../model/packing.md)
 - Follows [0062](0062-cutting-plans-our-own-solver-measured-against-packingsolver.md)
 
@@ -38,7 +39,9 @@ Without a price, a format costs its area (a bar its length) and an offcut in sto
 are used first.
 
 **One common trim** all around every sheet, and at both ends of every bar, offcuts included, like
-OpenCutList's trimming. A trimmed edge is not cut again.
+OpenCutList's trimming. A trimmed edge is not cut again. The four trims are deducted, but an
+offcut touching an edge opposite the origin runs on to the sheet's edge: that trim is cut only
+where a piece reaches it (amended 2026-12-01, as OpenCutList's plans).
 
 **Offcuts kept**: a minimal length and width define an offcut worth keeping. At equal cost, the
 solver prefers the plan whose kept offcuts are largest: the sum of their areas squared, as

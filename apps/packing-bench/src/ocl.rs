@@ -102,9 +102,9 @@ fn print_workshop(rows: &[(String, Workshop, Workshop)]) {
 }
 
 /// Our plan's workshop figures, lengths in the instance's units (`per_mm` of them a millimetre).
-fn ours(plan: &sheet::SheetPlan, per_mm: f64) -> Workshop {
+fn ours(instance: &SheetInstance, plan: &sheet::SheetPlan, per_mm: f64) -> Workshop {
     let cuts: Vec<sheet::SawCut> = plan.sheets.iter().flat_map(|s| s.cut.cuts()).collect();
-    let offcuts = sheet::offcuts(plan);
+    let offcuts = sheet::offcuts(instance, plan);
     Workshop {
         cuts: cuts.len() as u64,
         cut_length: cuts.iter().map(|c| c.length as f64).sum::<f64>() / per_mm,
@@ -225,7 +225,7 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
     let plan = sheet::solve_with(&inst, &options.sheet).map_err(|e| format!("{name}: {e:?}"))?;
     let millis = start.elapsed().as_secs_f64() * 1e3;
     sheet::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
-    let compared = theirs(json).map(|t| (ours(&plan, units.0 / 25.4), t));
+    let compared = theirs(json).map(|t| (ours(&inst, &plan, units.0 / 25.4), t));
     let run = Run {
         instance: name.to_owned(),
         best_known: Some(ocl_cost(json, &costs).map_err(|e| format!("{name}: {e}"))?),

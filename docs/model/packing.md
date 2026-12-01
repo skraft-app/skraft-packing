@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
 ---
 
 # Cutting plans
@@ -27,7 +27,9 @@ never reads the document.
   a format costs its length or area and an offcut nothing. **The solvers minimise the plan's
   cost**, and each bar or sheet of a plan names its stock.
 - Each instance has a kerf and a trim: what is cut off each end of a bar, or every edge of a
-  sheet, before its pieces, the trim cut's kerf included.
+  sheet, before its pieces, the trim cut's kerf included. On a sheet, an offcut touching an edge
+  opposite the origin runs on to the sheet's edge (`Offcut`, `offcuts`): that trim is cut only
+  where a piece reaches it, as in OpenCutList's plans.
 - **A new bar or sheet is cut from the cheapest stock per length or area** that has a copy left
   and takes the piece, the larger first on a tie. Once a plan is made, each bar or sheet moves to
   the cheapest stock with a copy left that still holds its pieces (`downsize`), the fullest

@@ -148,7 +148,8 @@ pub enum Content {
     Split { along_x: bool, parts: Vec<Cut> },
 }
 
-/// An offcut of a sheet large enough to keep.
+/// An offcut of a sheet: a rectangle its plan leaves uncut, reaching the sheet's edges past the
+/// trims opposite its origin when it touches them (docs/model/packing.md#sheets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offcut {
     pub sheet: usize,
@@ -159,10 +160,10 @@ pub struct Offcut {
 }
 
 /// Every rectangle a plan leaves uncut, worth keeping or not.
-pub fn offcuts(plan: &SheetPlan) -> Vec<Offcut> {
+pub fn offcuts(instance: &SheetInstance, plan: &SheetPlan) -> Vec<Offcut> {
     let mut all = Vec::new();
     for (s, sheet) in plan.sheets.iter().enumerate() {
-        sheet.cut.offcuts(&mut |c| all.push(Offcut { sheet: s, x: c.x, y: c.y, length: c.length, width: c.width }));
+        sheet.cut.offcuts(&mut |c| all.push(instance.reach(s, sheet.stock, c)));
     }
     all
 }
@@ -184,8 +185,9 @@ pub fn kept_offcuts(instance: &SheetInstance, plan: &SheetPlan) -> Vec<Offcut> {
     let mut kept = Vec::new();
     for (s, sheet) in plan.sheets.iter().enumerate() {
         sheet.cut.offcuts(&mut |c| {
-            if instance.worth_keeping(c) {
-                kept.push(Offcut { sheet: s, x: c.x, y: c.y, length: c.length, width: c.width });
+            let offcut = instance.reach(s, sheet.stock, c);
+            if instance.worth_keeping(&offcut) {
+                kept.push(offcut);
             }
         });
     }
@@ -335,18 +337,28 @@ impl SheetInstance {
         l <= inner.l && w <= inner.w
     }
 
+    /// The offcut an uncut rectangle `c` of sheet `sheet` (of stock `t`) makes: the four trims
+    /// are cut off, but those opposite the origin only where a piece reaches them — an offcut
+    /// touching the usable rectangle's far edge runs on to the sheet's.
+    fn reach(&self, sheet: usize, t: usize, c: &Cut) -> Offcut {
+        let inner = self.inner(t);
+        let far = |start: Length, size: Length, end: Length| if start + size == end { size + self.trim } else { size };
+        Offcut { sheet, x: c.x, y: c.y, length: far(c.x, c.length, inner.x + inner.l), width: far(c.y, c.width, inner.y + inner.w) }
+    }
+
     /// Whether an offcut is large enough to keep.
-    fn worth_keeping(&self, c: &Cut) -> bool {
-        self.keep.is_some_and(|(l, w)| (c.length >= l && c.width >= w) || (c.length >= w && c.width >= l))
+    fn worth_keeping(&self, o: &Offcut) -> bool {
+        self.keep.is_some_and(|(l, w)| (o.length >= l && o.width >= w) || (o.length >= w && o.width >= l))
     }
 
     /// The value of a sheet's kept offcuts: the sum of their areas squared (decision 0063).
-    fn kept(&self, cut: &Cut) -> i128 {
+    fn kept(&self, sheet: &Sheet) -> i128 {
         let mut value = 0i128;
         if self.keep.is_some() {
-            cut.offcuts(&mut |c| {
-                if self.worth_keeping(c) {
-                    let area = c.length as i128 * c.width as i128;
+            sheet.cut.offcuts(&mut |c| {
+                let offcut = self.reach(0, sheet.stock, c);
+                if self.worth_keeping(&offcut) {
+                    let area = offcut.length as i128 * offcut.width as i128;
                     value += area * area;
                 }
             });
@@ -356,7 +368,7 @@ impl SheetInstance {
 
     /// The value of a plan's kept offcuts.
     pub fn kept_value(&self, plan: &SheetPlan) -> i128 {
-        plan.sheets.iter().map(|sheet| self.kept(&sheet.cut)).sum()
+        plan.sheets.iter().map(|sheet| self.kept(sheet)).sum()
     }
 
     /// What a plan costs.
@@ -1327,7 +1339,23 @@ mod tests {
             vec![SawCut { x: 4, y: 0, length: 10, across_x: true, stage: 1 }, SawCut { x: 0, y: 6, length: 4, across_x: false, stage: 2 },]
         );
         let plan = SheetPlan { sheets: vec![Sheet { stock: 0, cut: sheet }] };
-        let areas: Vec<Length> = offcuts(&plan).iter().map(|o| o.length * o.width).collect();
+        let inst = instance(10, 10, 1, &[(4, 6, 1, false)]);
+        let areas: Vec<Length> = offcuts(&inst, &plan).iter().map(|o| o.length * o.width).collect();
         assert_eq!(areas, vec![12, 50]);
+    }
+
+    #[test]
+    fn an_offcut_runs_on_over_the_far_trims() {
+        // A 10 × 10 sheet trimmed by 1: a 4 × 8 piece at the origin, the 4 × 8 rest beside it
+        // reaching the usable rectangle's far edges, so the sheet's past both far trims.
+        let inst = SheetInstance { trim: 1, ..instance(10, 10, 0, &[(4, 8, 1, false)]) };
+        let piece = Cut { x: 1, y: 1, length: 4, width: 8, content: Content::Piece { item: 0, turned: false } };
+        let rest = Cut { x: 5, y: 1, length: 4, width: 8, content: Content::Offcut };
+        let cut = Cut { x: 1, y: 1, length: 8, width: 8, content: Content::Split { along_x: true, parts: vec![piece, rest] } };
+        let plan = SheetPlan { sheets: vec![Sheet { stock: 0, cut }] };
+        assert_eq!(check(&inst, &plan), Ok(()));
+        assert_eq!(offcuts(&inst, &plan), vec![Offcut { sheet: 0, x: 5, y: 1, length: 5, width: 9 }]);
+        let keep = SheetInstance { keep: Some((5, 9)), ..inst };
+        assert_eq!(kept_offcuts(&keep, &plan).len(), 1);
     }
 }
