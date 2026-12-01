@@ -10,11 +10,12 @@
 //! Options: `--data <dir>` (default `target/packing-data`), `--out <file.csv>` (default
 //! `target/packing-bench/results.csv`, one row per instance), `--first <n>` (the first `n`
 //! instances of each set); the bars' searches: `--passes`, `--pattern-nodes`, `--budget`,
-//! `--local-budget` (`LinearSettings`); the sheets' search: `--sheet-budget`, `--sheet-stall`,
-//! `--sheet-stall-at-bound`, `--sheet-svc-passes`, `--sheet-svc-budget`, `--sheet-last-budget`,
-//! or any of `SheetSettings`' fields by `--sheet name=value`; `--split train|test` runs every
-//! other instance of each set, the even or the odd ones (`scripts/packing-tune.py` tunes the
-//! settings on the former, tests them on the latter).
+//! `--local-budget`, or any of `LinearSettings`' fields by `--linear name=value`; the sheets'
+//! search: `--sheet-budget`, `--sheet-stall`, `--sheet-stall-at-bound`, `--sheet-svc-passes`,
+//! `--sheet-svc-budget`, `--sheet-last-budget`, or any of `SheetSettings`' fields by
+//! `--sheet name=value`; `--split train|test` runs every other instance of each set, the even
+//! or the odd ones (`scripts/packing-tune.py` tunes the settings on the former, tests them
+//! on the latter).
 //!
 //! Each plan is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
@@ -170,12 +171,39 @@ struct Options {
     workshop: PathBuf,
 }
 
-/// Sets a sheet setting by its field's name, as `--sheet name=value` gives it.
-fn set_sheet(settings: &mut SheetSettings, assignment: &str) -> Result<(), String> {
-    let (name, value) = assignment.split_once('=').ok_or_else(|| format!("{assignment}: not name=value"))?;
-    fn num<T: std::str::FromStr>(value: &str) -> Result<T, String> {
-        value.parse().map_err(|_| format!("{value}: not a number"))
+/// A setting's name and value, from `name=value`.
+fn assignment(text: &str) -> Result<(&str, &str), String> {
+    text.split_once('=').ok_or_else(|| format!("{text}: not name=value"))
+}
+
+/// A setting's number.
+fn num<T: std::str::FromStr>(value: &str) -> Result<T, String> {
+    value.parse().map_err(|_| format!("{value}: not a number"))
+}
+
+/// Sets a bar setting by its field's name, as `--linear name=value` gives it.
+fn set_linear(settings: &mut LinearSettings, text: &str) -> Result<(), String> {
+    let (name, value) = assignment(text)?;
+    let s = settings;
+    match name {
+        "passes" => s.passes = num(value)?,
+        "pattern_nodes" => s.pattern_nodes = num(value)?,
+        "budget" => s.budget = num(value)?,
+        "local_budget" => s.local_budget = num(value)?,
+        "seed" => s.seed = num(value)?,
+        "power_sweep" => s.power_sweep = num(value)?,
+        "power_top" => s.power_top = num(value)?,
+        "power_jitter" => s.power_jitter = num(value)?,
+        "most_emptied" => s.most_emptied = num(value)?,
+        "sideways" => s.sideways = num(value)?,
+        _ => return Err(format!("{name}: no such bar setting")),
     }
+    Ok(())
+}
+
+/// Sets a sheet setting by its field's name, as `--sheet name=value` gives it.
+fn set_sheet(settings: &mut SheetSettings, text: &str) -> Result<(), String> {
+    let (name, value) = assignment(text)?;
     let s = settings;
     match name {
         "budget" => s.budget = num(value)?,
@@ -251,6 +279,12 @@ fn main() -> ExitCode {
                     }
                 }
             }
+            "--linear" => {
+                if let Err(error) = set_linear(&mut options.linear, &args.next().unwrap_or_default()) {
+                    eprintln!("{error}");
+                    return ExitCode::FAILURE;
+                }
+            }
             "--sheet" => {
                 if let Err(error) = set_sheet(&mut options.sheet, &args.next().unwrap_or_default()) {
                     eprintln!("{error}");
@@ -269,7 +303,7 @@ fn main() -> ExitCode {
             "--sheet-last-budget" => options.sheet.last_budget = number(args.next()),
             "-h" | "--help" => {
                 eprintln!(
-                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] [--split train|test] [--sheet name=value]… \
+                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] [--split train|test] [--linear name=value]… [--sheet name=value]… \
                      [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--sheet-budget <n>] [--sheet-stall <n>] [--sheet-stall-at-bound <n>] [--sheet-svc-passes <n>] [--sheet-svc-budget <n>] [--sheet-last-budget <n>] [set…]"
                 );
                 eprintln!("sets: {}", SETS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));

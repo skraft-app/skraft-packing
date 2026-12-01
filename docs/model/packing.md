@@ -296,7 +296,8 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   `target/packing-bench/results.csv`. A plan that is not valid fails the run.
 - **Options**: `--first <n>` runs only the first `n` instances of each set; `--split train`
   (or `test`) every other one, the even (or odd) ones. `--passes`, `--pattern-nodes`, `--budget`
-  and `--local-budget` set the bars' searches; `--sheet name=value` any of the sheets' settings
+  and `--local-budget` set the bars' searches, `--linear name=value` any of their settings
+  (`LinearSettings`); `--sheet name=value` any of the sheets' settings
   (`SheetSettings`: the budgets and stalls, and how the searches search — the ruin and
   recreate's blink, share, most and shake, the value correction's power sweep, the last sheets'
   groups, the polish's tolerance).
