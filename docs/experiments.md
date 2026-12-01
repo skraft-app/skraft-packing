@@ -21,11 +21,12 @@ What is left to do, with where it stands; an entry below says how it came to sta
   outlines nested, turned and mirrored as allowed. Our own, here beside the bars' and the
   guillotine's, each with its decision; Skraft offers a type only once its solver exists.
   « Imbriqué » also needs the parts' outlines from Skraft. The largest open work.
-- **Dense sheets**: on a sheet 85 % full, OpenCutList gets both fewer cuts and a larger offcut
-  (93 cuts, 0.272 m² against our 101, 0.240). Shelf heuristics are spent
-  (`attempt/dense-shelves`); what is left is a search over strips with backtracking, as
-  PackingSolver's tree search — not the generic beam of `attempt/tree-search`. It now costs
-  sheets too: one too many on 3 real cut lists of 210, 89-92 % full in OpenCutList's plans.
+- **Dense sheets**: the search over strips (`sheet/strips.rs`) takes one sheet fewer where it
+  can; one real cut list of 210 still takes one too many (92 % full in OpenCutList's plan). At as
+  many sheets, the offcuts are as before: on a sheet 85 % full, OpenCutList gets both fewer cuts
+  and a larger offcut (93 cuts, 0.272 m² against our 101, 0.240). The search has not been tried
+  for a sheet's layout in the polish, nor with several formats. Its time (1.5 times the whole
+  run's) could come down.
 - **Bars**: 4 of Falkenauer T's 80 stay one bar above, the triplets' search out of budget; bars
   to fill exactly other than by threes have no such search. The settings' race found nothing
   better, before the corpus grew from 2 real bar cut lists to 51, all at OpenCutList's cost.
@@ -264,3 +265,37 @@ projects; training 135 sheet and 25 bar lists, test 75 and 26. Earlier training 
 measures on real cut lists (the sheets' tuning and the ALNS trials among them) used the former
 halves, copies included: not directly comparable. Of the 3 lists missed, 1 is in training, 2 in
 test.
+
+## 2026-12-01 — Sheets: a search over strips for one sheet fewer — kept
+
+(243392d) An iterated beam over the pieces laid in strips, stacks and piles, after PackingSolver's
+tree search (not the generic beam dropped above): a node wasting more behind its front than the
+sheets aimed at can spare is dropped, twins are kept once, two guides in turn (the share wasted
+over the mean piece area, the share alone), beam 32 doubling, 20 M children per sheet tried.
+Run last, with one format, above the bound. Half the whole, two seeds, sheets saved (seed 1 /
+2), none worse anywhere:
+
+| set | training | test |
+|---|---|---|
+| UO | 3 / 5 | 7 / 8 |
+| UR | 3 / 4 | 5 / 3 |
+| 3NHO | 14 / 10 | 14 / 15 |
+| 3NHR | 19 / 18 | 13 / 13 |
+| Imahori | 0 / 1 | 1 / 1 |
+| Alvarez | 0 / 0 | 1 / 1 |
+| others | 0 / 0 | 2 / 2 |
+| real cut lists | 1 / 1 | 1 / 2 |
+
+3h-cintra does not move, nor do the sets of several formats, which it leaves alone. Mean excess
+(literature and real lists weighing the same), both seeds: training 0.01252 → 0.00593, test
+0.01990 → 0.00778. Of the 3 real lists one sheet above OpenCutList's, all seen while the search
+was written, 2 are now at its cost: 1 of training, 1 of test; the third, of test, is not. Without
+those 2 of test, test goes 0.00993 → 0.00445, its real lists 0.00228 → 0 (one saved with the
+second seed only). Cuts and offcuts change only on lists that save a sheet, whose largest offcut
+shrinks: in all, against OpenCutList's (seed 1), training −3.1 → −4.4 %, test +1.4 → −0.9 %.
+Time, whole runs, two at once on a lightly loaded machine: training 676 → 974 s, test
+649 → 997 s (both seeds); per set up to 2.5 times (the others' 15 test instances).
+
+On training (seed 1, without the sets of several formats, time for the whole run): last, 20 M
+0.00593, none worse, ×1.5; last, 5 M 0.00710, ×1.2; before the ruin and recreate, 20 M 0.00595
+and 5 M 0.00712, each with one 3NHR instance worse. The first was kept before the test half ran.
