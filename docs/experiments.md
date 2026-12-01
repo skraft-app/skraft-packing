@@ -321,3 +321,19 @@ already cost about 1.4 times on these lists. With 2 M, the largest offcut is lar
 on 30 / 29 lists of 135, smaller on none. Test: −0.9 / −0.9 → +1.4 / +1.1 %, cuts +1.7 / +1.7 →
 −0.5 / −0.5 %, 16 / 16 lists of 75 larger, none smaller; time 1.3-1.4 times. The same costs on
 every list, both halves. The search now also takes a plan whose last piece uses up its budget.
+
+## 2026-12-01 — Sheets: the search over strips made faster — kept
+
+(55e3f5f) The profile: sorting the children (about 20 % of the whole run on the real
+cut lists), hashing the nodes seen, allocating. Compact keys (guide, rank) sorted only as far as
+the beam takes, in a stable sort's order; a quicker hash; the pieces left in one table, the
+tables reused, the pieces' sizes worked out once. Neutral: on every sheet set, both halves, two
+seeds, the same cost on all 2478 instances and the same workshop figures on the real cut lists.
+Training, instructions then cycles, the new code's median of 4 runs against one run of the
+old: 60 instances of 3NHO −31 %, −37 %; real cut lists −21 %, −25 %. CPU time of every sheet set,
+both versions at once on a loaded machine: 1410 → 1153 s and 1413 → 1169 s (−18, −17 %), with
+the conversion below.
+
+Dropped: converting the areas to floats through 64 bits. Four alternated runs each: +0.8 % and
++0.5 % instructions (3NHO, real lists), +0.3 % and −1.0 % cycles, within the noise. Counting
+instructions (`/usr/bin/time -l`) told versions apart on a loaded machine where times did not.
