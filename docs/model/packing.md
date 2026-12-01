@@ -301,7 +301,7 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   (`SheetSettings`: the budgets and stalls, and how the searches search — the ruin and
   recreate's blink, share, most and shake, the value correction's power sweep, the last sheets'
   groups, the polish's tolerance).
-- **Tuning** (`scripts/packing-tune.py`): the sheets' settings raced by successive halving on
+- **Tuning** (`scripts/packing-tune.py`, `--problem sheets` or `bars`): the settings raced by successive halving on
   the training half, random configurations around the defaults (the defaults among them), a few
   instances per set first, the better half going on to three times as many, then all; each
   configuration with two seeds pooled. Better means a smaller mean excess over the reference,
@@ -311,6 +311,8 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   defaults. **Why**: the settings were tuned by hand, one at a time, on the sets at hand. The
   first race (24 configurations, 2 seeds) found none better: on the whole training half the
   defaults' mean excess was 0.01129 against the best drawn's 0.01141, on the test half 0.00879
-  against 0.00890 — the hand tuning had reached a good point of this space.
+  against 0.00890 — the hand tuning had reached a good point of this space. The bars' (32
+  configurations, 2 seeds, rounds of 36 instances per set, then all) found none either:
+  0.0022302 on the training half against the best drawn's 0.0022330.
 - `skraft-packing` is built at `opt-level = 3` in the dev profile as well, so the bench's times
   mean something without a release build.
