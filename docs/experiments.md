@@ -33,6 +33,11 @@ What is left to do, with where it stands; an entry below says how it came to sta
   comfort more than gain. The exact one-sheet proof costs too much (`attempt/one-sheet-proof`).
 - **The corpus**: 49 real cut lists from 11 models, all one stock format: more models, several
   formats and offcuts on the shelf would judge what the literature cannot.
+- **The bars' references**: Scholl, Schwerin and Wäscher are judged against our lower bound,
+  their optima being known (BPPLIB): loaded as best known values, the bench would tell their true
+  gap, smaller than it says.
+- **Plan stability**: named among the workshop criteria at the start (a small change of the cut
+  list should not reshuffle the whole plan), never defined nor measured.
 
 ## 2026-11-30 — Baseline
 
