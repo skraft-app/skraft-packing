@@ -58,7 +58,7 @@ pub(super) fn sequential_value_correction(
     let mut local_spent = 0u64;
 
     let mut spent = 0u64;
-    let mut powers = Powers::new(settings.passes, crate::power::BAR_SWEEP);
+    let mut powers = Powers::new(settings.passes, (settings.power_sweep, settings.power_top, settings.power_jitter));
     for pass in 0..settings.passes {
         if spent >= settings.budget {
             break;
@@ -115,7 +115,7 @@ pub(super) fn sequential_value_correction(
         stocks.downsize(&mut plan, &lengths);
         // Each pass a new start for the exchanges emptying bars.
         if stocks.total(&plan) > target && local_spent < settings.local_budget {
-            local_spent += local::eliminate(&mut plan, &lengths, stocks, target, settings.local_budget - local_spent);
+            local_spent += local::eliminate(&mut plan, &lengths, stocks, target, settings, settings.local_budget - local_spent);
         }
         let (cost, kept) = (stocks.total(&plan), stocks.kept(&plan, &lengths));
         if cost < best_cost || (cost == best_cost && kept > best_kept) {

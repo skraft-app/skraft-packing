@@ -4,19 +4,17 @@
 //! What is freed shrinks at each exchange; when what is left goes on new bars costing less than
 //! those emptied, the plan is cheaper (docs/model/packing.md#lengths).
 
+use super::LinearSettings;
 use super::group::Bars;
 use super::stock::Stocks;
 use crate::{Cost, Length};
 
-/// How many of the least filled bars an attempt empties, at most.
-const MOST_EMPTIED: usize = 3;
-
 /// Empties bars of `bars` while the plan gets cheaper, down to `target` at least, until `budget`
 /// units of work are spent; returns the work spent.
-pub(super) fn eliminate(bars: &mut Bars, lengths: &[Length], stocks: &Stocks, target: Cost, budget: u64) -> u64 {
+pub(super) fn eliminate(bars: &mut Bars, lengths: &[Length], stocks: &Stocks, target: Cost, settings: &LinearSettings, budget: u64) -> u64 {
     let mut spent = 0u64;
     'outer: while stocks.total(bars) > target && spent < budget {
-        for emptied in 1..=MOST_EMPTIED.min(bars.len()) {
+        for emptied in 1..=(settings.most_emptied as usize).min(bars.len()) {
             let mut work = bars.clone();
             // The least filled bars, for their length, set free.
             work.sort_by(|a, b| {
@@ -24,7 +22,7 @@ pub(super) fn eliminate(bars: &mut Bars, lengths: &[Length], stocks: &Stocks, ta
                 (fa * stocks.capacity[b.stock] as i128).cmp(&(fb * stocks.capacity[a.stock] as i128))
             });
             let mut free: Vec<usize> = work.drain(..emptied).flat_map(|bar| bar.groups).collect();
-            spent += descend(&mut work, &mut free, lengths, stocks, budget.saturating_sub(spent));
+            spent += descend(&mut work, &mut free, lengths, stocks, settings.sideways, budget.saturating_sub(spent));
             let mut left = stocks.left(&work);
             if let Some(rest) = stocks.first_fit(&free, lengths, &mut left) {
                 work.extend(rest);
@@ -46,7 +44,7 @@ pub(super) fn eliminate(bars: &mut Bars, lengths: &[Length], stocks: &Stocks, ta
 /// Exchanges between the bars and the free pieces while one makes a bar fuller — or, a few
 /// times, leaves it as full but takes in a free piece longer than any it gives out: the free
 /// pieces then get shorter, easier to place.
-fn descend(bars: &mut Bars, free: &mut Vec<usize>, lengths: &[Length], stocks: &Stocks, budget: u64) -> u64 {
+fn descend(bars: &mut Bars, free: &mut Vec<usize>, lengths: &[Length], stocks: &Stocks, most_sideways: u32, budget: u64) -> u64 {
     let mut spent = 0u64;
     let mut sideways = 0u32;
     loop {
@@ -71,7 +69,7 @@ fn descend(bars: &mut Bars, free: &mut Vec<usize>, lengths: &[Length], stocks: &
                 let inn = &ins[k - 1];
                 let gain = inn.length - out.length;
                 let shorter = longest(inn, free, lengths) - longest(out, &bar.groups, lengths);
-                let allowed = gain > 0 || (gain == 0 && shorter > 0 && sideways < SIDEWAYS);
+                let allowed = gain > 0 || (gain == 0 && shorter > 0 && sideways < most_sideways);
                 if allowed && best.as_ref().is_none_or(|b| (gain, shorter) > b.0) {
                     best = Some(((gain, shorter), out.clone(), inn.clone()));
                 }
@@ -89,10 +87,6 @@ fn descend(bars: &mut Bars, free: &mut Vec<usize>, lengths: &[Length], stocks: &
         }
     }
 }
-
-/// How many exchanges leaving a bar as full one descent may make: they do not shrink what is
-/// free, so they could go round in circles.
-const SIDEWAYS: u32 = 200;
 
 /// The longest piece of a subset.
 fn longest(subset: &Subset, pieces: &[usize], lengths: &[Length]) -> Length {

@@ -259,11 +259,34 @@ pub struct LinearSettings {
     /// Work the exchanges emptying bars may do.
     pub local_budget: u64,
     pub seed: u64,
+
+    // How the searches search: each tuned on the bench (docs/model/packing.md#bench).
+    /// The value correction's power (`power.rs`): swept from 1 to `power_top` over the first
+    /// `power_sweep` passes, then drawn within `power_jitter` around the best plan's.
+    pub power_sweep: u32,
+    pub power_top: f64,
+    pub power_jitter: f64,
+    /// The exchanges: how many of the least filled bars an attempt empties, at most; how many
+    /// exchanges leaving a bar as full one descent may make — they do not shrink what is free,
+    /// so they could go round in circles.
+    pub most_emptied: u32,
+    pub sideways: u32,
 }
 
 impl Default for LinearSettings {
     fn default() -> Self {
-        LinearSettings { passes: 200, pattern_nodes: 20_000, budget: 20_000_000, local_budget: 20_000_000, seed: 0x5eed }
+        LinearSettings {
+            passes: 200,
+            pattern_nodes: 20_000,
+            budget: 20_000_000,
+            local_budget: 20_000_000,
+            seed: 0x5eed,
+            power_sweep: 10,
+            power_top: 1.3,
+            power_jitter: 0.3,
+            most_emptied: 3,
+            sideways: 200,
+        }
     }
 }
 
@@ -288,7 +311,7 @@ pub fn solve_with(instance: &LinearInstance, settings: &LinearSettings) -> Resul
             bars = better;
         }
         if stocks.total(&bars) > bound {
-            local::eliminate(&mut bars, &lengths, &stocks, bound, settings.local_budget);
+            local::eliminate(&mut bars, &lengths, &stocks, bound, settings, settings.local_budget);
         }
         if instance.keep.is_some() {
             local::concentrate(&mut bars, &lengths, &stocks, settings.local_budget);
@@ -348,7 +371,9 @@ mod tests {
     }
 
     /// Short searches, for the many random instances.
-    const QUICK: LinearSettings = LinearSettings { passes: 20, pattern_nodes: 2_000, budget: 200_000, local_budget: 200_000, seed: 1 };
+    fn quick() -> LinearSettings {
+        LinearSettings { passes: 20, pattern_nodes: 2_000, budget: 200_000, local_budget: 200_000, seed: 1, ..LinearSettings::default() }
+    }
 
     fn offsets(bar: &Bar) -> Vec<Length> {
         bar.pieces.iter().map(|p| p.offset).collect()
@@ -473,7 +498,7 @@ mod tests {
             let usable = bar - 2 * trim;
             let items: Vec<(Length, u32)> = (0..rng.range(1, 30)).map(|_| (rng.range(1, usable), rng.range(1, 5) as u32)).collect();
             let inst = LinearInstance { trim, ..instance(bar, kerf, &items) };
-            let plan = solve_with(&inst, &QUICK).unwrap();
+            let plan = solve_with(&inst, &quick()).unwrap();
             check(&inst, &plan).unwrap();
             assert!(plan.bars.len() as u64 >= lower_bound(&inst));
         }
@@ -495,7 +520,7 @@ mod tests {
             let items: Vec<(Length, u32)> = (0..rng.range(1, 20)).map(|_| (rng.range(1, longest), rng.range(1, 4) as u32)).collect();
             let keep = (rng.range(0, 1) == 1).then(|| rng.range(1, longest));
             let inst = LinearInstance { stock, keep, ..instance(longest, rng.range(0, 3), &items) };
-            let plan = solve_with(&inst, &QUICK).unwrap();
+            let plan = solve_with(&inst, &quick()).unwrap();
             check(&inst, &plan).unwrap();
             assert!(inst.cost(&plan) >= cost_bound(&inst));
             for offcut in kept_offcuts(&inst, &plan) {
