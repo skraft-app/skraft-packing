@@ -66,6 +66,8 @@ pub fn run(dir: &Path, sheets: bool, options: &Options) -> Result<Vec<Run>, Stri
 #[derive(Default, Clone, Copy)]
 struct Workshop {
     cuts: u64,
+    /// The cuts of stages 1, 2, 3 and past them.
+    by_stage: [u64; 4],
     /// In millimetres.
     cut_length: f64,
     offcuts: u64,
@@ -81,17 +83,31 @@ fn print_workshop(rows: &[(String, Workshop, Workshop)]) {
         println!("  {what:<26} ours {o:>12.1}  ocl {c:>12.1}  ({:+.1} %)", 100.0 * (o - c) / c.max(1e-9));
     };
     line("saw cuts", &|w| w.cuts as f64);
+    for (stage, name) in ["  of stage 1", "  of stage 2", "  of stage 3", "  past them"].iter().enumerate() {
+        line(name, &|w| w.by_stage[stage] as f64);
+    }
     line("cut length (m)", &|w| w.cut_length / 1000.0);
     line("offcuts", &|w| w.offcuts as f64);
     line("largest offcuts (m², sum)", &|w| w.largest_offcut);
     let larger = rows.iter().filter(|(_, o, c)| o.largest_offcut > c.largest_offcut * 1.001).count();
     let smaller = rows.iter().filter(|(_, o, c)| o.largest_offcut < c.largest_offcut * 0.999).count();
     println!("  largest offcut: ours larger on {larger}, smaller on {smaller} of {}", rows.len());
-    let mut csv = String::from("instance,cuts,ocl_cuts,cut_length_mm,ocl_cut_length_mm,offcuts,ocl_offcuts,largest_m2,ocl_largest_m2\n");
+    let mut csv = String::from(
+        "instance,stages,ocl_stages,cuts,ocl_cuts,cut_length_mm,ocl_cut_length_mm,offcuts,ocl_offcuts,largest_m2,ocl_largest_m2\n",
+    );
     for (name, o, c) in rows {
         csv.push_str(&format!(
-            "{name},{},{},{:.1},{:.1},{},{},{:.4},{:.4}\n",
-            o.cuts, c.cuts, o.cut_length, c.cut_length, o.offcuts, c.offcuts, o.largest_offcut, c.largest_offcut
+            "{name},{},{},{},{},{:.1},{:.1},{},{},{:.4},{:.4}\n",
+            o.by_stage.map(|n| n.to_string()).join("/"),
+            c.by_stage.map(|n| n.to_string()).join("/"),
+            o.cuts,
+            c.cuts,
+            o.cut_length,
+            c.cut_length,
+            o.offcuts,
+            c.offcuts,
+            o.largest_offcut,
+            c.largest_offcut
         ));
     }
     let path = Path::new("target/packing-bench/ocl-workshop.csv");
@@ -105,8 +121,13 @@ fn print_workshop(rows: &[(String, Workshop, Workshop)]) {
 fn ours(instance: &SheetInstance, plan: &sheet::SheetPlan, per_mm: f64) -> Workshop {
     let cuts: Vec<sheet::SawCut> = plan.sheets.iter().flat_map(|s| s.cut.cuts()).collect();
     let offcuts = sheet::offcuts(instance, plan);
+    let mut by_stage = [0u64; 4];
+    for cut in &cuts {
+        by_stage[(cut.stage as usize).clamp(1, 4) - 1] += 1;
+    }
     Workshop {
         cuts: cuts.len() as u64,
+        by_stage,
         cut_length: cuts.iter().map(|c| c.length as f64).sum::<f64>() / per_mm,
         offcuts: offcuts.len() as u64,
         largest_offcut: offcuts.iter().map(|o| o.length as f64 * o.width as f64).fold(0.0, f64::max) / (per_mm * per_mm * 1e6),
@@ -123,6 +144,7 @@ fn theirs(json: &Value) -> Option<Workshop> {
         let count = bin["count"].as_u64().unwrap_or(1);
         for cut in bin["cuts"].as_array()?.iter().filter(|c| c["depth"].as_i64().unwrap_or(1) > 0) {
             w.cuts += count;
+            w.by_stage[(cut["depth"].as_u64().unwrap_or(1) as usize).clamp(1, 4) - 1] += count;
             w.cut_length += count as f64 * cut["length"].as_f64().unwrap_or(0.0) * MM;
         }
         for leftover in bin["leftovers"].as_array()? {
