@@ -200,10 +200,14 @@ which is how the grain is respected.
      3. Shelves are not tried within the search: five times the time for a little offcut. PackingSolver's leftovers objective
      squeezes its last bin the same way.
 - **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
-  (5 million; the last sheets' search has its own budget), and attempts in a row without progress (10 000). Progress means a cheaper plan,
-  or the least filled sheet emptier; an attempt accepted on a tie does not count. With no clock
-  and a fixed seed, a run always gives the same plan. A plan already optimal but above the
-  lower bound searches until one of these limits.
+  (5 million; the last sheets' search has its own budget), and attempts in a row without
+  progress (10 000; 300 once at the cost bound with offcuts to keep, `stall_at_bound`, and
+  none for a single sheet at the bound, which the polish lays out). Progress means a cheaper
+  plan, or the least filled sheet emptier; an attempt accepted on a tie does not count. With no
+  clock and a fixed seed, a run always gives the same plan. A plan already optimal but above the
+  lower bound searches until one of these limits. **Why** fewer attempts at the bound: on the
+  real cut lists, the search then only improves the offcuts, the polish does it better, and
+  the attempts took most of the time (mean 221 → 73 ms, the same offcuts and cuts).
 - **Lower bound** on the sheets (`sheet/bound.rs`): the best of three classic bounds, all in
   integers, on the smallest sheet every stock fits in. Each is valid with the kerf, every size
   grown by it, the sheet's too. A piece that may turn counts in

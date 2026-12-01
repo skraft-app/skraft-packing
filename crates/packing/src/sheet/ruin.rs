@@ -48,7 +48,9 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
     let mut spent = 0u64;
 
     let mut stalled = 0u32;
-    while spent < settings.budget && stalled < settings.stall && !at_bound(best_cost) {
+    // At the bound, only the offcuts are left to improve: fewer attempts in a row.
+    let stall = |best_cost: Cost| if best_cost <= bound { settings.stall.min(settings.stall_at_bound) } else { settings.stall };
+    while spent < settings.budget && stalled < stall(best_cost) && !at_bound(best_cost) {
         let mut attempt = current.clone();
         // Ruin: the least filled sheet for its size, and a few pieces at random.
         let least = (0..attempt.len())
