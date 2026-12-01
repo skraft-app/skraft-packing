@@ -13,10 +13,6 @@ use super::{Choice, Cut, Opening, Sheet, SheetInstance, SheetPlan, SheetSettings
 use crate::Cost;
 use crate::rng::Rng;
 
-/// The share of the attempts a sheet is passed over, though it would take the piece: some
-/// randomness in where the pieces go.
-const BLINK: f64 = 0.05;
-
 #[derive(Clone)]
 struct Laid {
     stock: usize,
@@ -43,7 +39,7 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
     // With offcuts to keep, a plan at the bound may still keep more.
     let at_bound = |cost: Cost| cost <= bound && instance.keep.is_none();
     let pieces = instance.number_of_pieces() as i64;
-    let most_ruined = (pieces / 10).clamp(1, 8);
+    let most_ruined = ((pieces as f64 * settings.ruin_share) as i64).clamp(1, i64::from(settings.ruin_most.max(1)));
     let mut rng = Rng(settings.seed | 1);
     let mut spent = 0u64;
 
@@ -73,7 +69,7 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
         }
 
         // Recreate: the largest first, give or take.
-        let mut keyed: Vec<(f64, usize)> = free.iter().map(|&i| (area(i) as f64 * (1.0 + 0.3 * rng.unit()), i)).collect();
+        let mut keyed: Vec<(f64, usize)> = free.iter().map(|&i| (area(i) as f64 * (1.0 + settings.shake * rng.unit()), i)).collect();
         keyed.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut feasible = true;
         for (_, item) in keyed {
@@ -81,7 +77,7 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
             order.sort_by_key(|&s| std::cmp::Reverse(attempt[s].area));
             let mut placed = false;
             for s in order {
-                if attempt[s].area + area(item) > room(attempt[s].stock) || rng.unit() < BLINK {
+                if attempt[s].area + area(item) > room(attempt[s].stock) || rng.unit() < settings.blink {
                     continue;
                 }
                 let mut items = attempt[s].items.clone();

@@ -134,7 +134,7 @@ pub(super) fn sequential_value_correction(
     let mut best_plan: Option<SheetPlan> = None;
     let mut spent = 0u64;
 
-    let mut powers = Powers::new(settings.svc_passes, crate::power::SHEET_TOP);
+    let mut powers = Powers::new(settings.svc_passes, (settings.power_sweep, settings.power_top, settings.power_jitter));
     for pass in 0..settings.svc_passes {
         if spent >= settings.svc_budget {
             break;

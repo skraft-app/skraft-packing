@@ -15,11 +15,9 @@
 use super::{CHOICES, Content, Cut, FirstCuts, ORDERS, Opening, SPLITS, Sheet, SheetInstance, SheetPlan, SheetStock, order_key, pack};
 use crate::Length;
 
-/// How much offcut value a layout may give up for fewer cuts: on the real cut lists, 3 % saves
-/// a few cuts and never makes the largest offcut smaller.
-const TOLERANCE: f64 = 0.03;
-
-pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan) {
+/// `tolerance`: how much offcut value a layout may give up for fewer cuts (3 % by default: on the
+/// real cut lists, it saves a few cuts and never makes the largest offcut smaller).
+pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan, tolerance: f64) {
     if instance.keep.is_none() {
         return;
     }
@@ -38,7 +36,7 @@ pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan) {
         let top = scored.iter().map(|c| c.0).max().unwrap_or(0) as f64;
         let chosen = scored
             .into_iter()
-            .filter(|c| c.0 as f64 >= top * (1.0 - TOLERANCE))
+            .filter(|c| c.0 as f64 >= top * (1.0 - tolerance))
             .min_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
             .expect("the sheet's own layout");
         sheet.cut = chosen.2;

@@ -7,20 +7,16 @@
 //! sheet above the best often only needs its few emptiest sheets dealt again in the right way.
 //! One format only: with several, which sheet to free is a matter of costs.
 
-use super::{Cut, Sheet, SheetInstance, SheetPlan, lay_out};
+use super::{Cut, Sheet, SheetInstance, SheetPlan, SheetSettings, lay_out};
 use crate::Cost;
 use crate::rng::Rng;
 
-/// The groups drawn at random once the least filled sheets fail, each with so many pieces laid
-/// at most.
-const DRAWS: u32 = 50;
-const DRAW_BUDGET: u64 = 20_000;
-
-/// The most sheets dealt again at once (6 rather than 4: three more 3NHO instances at their best
-/// known value, one more UO).
-const MOST: usize = 6;
-
-pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, budget: u64, bound: Cost) -> SheetPlan {
+/// With `settings`' `last_budget`, at most `last_most` sheets dealt again at once (6 rather than
+/// 4: three more 3NHO instances at their best known value, one more UO), then `last_draws` groups
+/// drawn at random once the least filled sheets fail, each within `last_draw_budget`.
+pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, settings: &SheetSettings, bound: Cost) -> SheetPlan {
+    let budget = settings.last_budget;
+    let most = settings.last_most as usize;
     if instance.stock.len() != 1 || budget == 0 {
         return plan;
     }
@@ -33,7 +29,7 @@ pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, budget
         let mut order: Vec<usize> = (0..plan.sheets.len()).collect();
         order.sort_by_key(|&s| filled[s]);
         // The least filled sheets first.
-        for m in 2..=MOST.min(plan.sheets.len()) {
+        for m in 2..=most.min(plan.sheets.len()) {
             if deal(instance, &mut plan, &order[..m], room, &mut spent, budget) {
                 continue 'freed;
             }
@@ -42,12 +38,12 @@ pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, budget
             }
         }
         // Then groups drawn at random: the least filled sheet, and others drawn by their waste.
-        let draws = if plan.sheets.len() > 2 { DRAWS } else { 0 };
+        let draws = if plan.sheets.len() > 2 && most > 2 { settings.last_draws } else { 0 };
         for _ in 0..draws {
             if spent >= budget {
                 break 'freed;
             }
-            let m = rng.range(3, MOST.min(plan.sheets.len()) as i64) as usize;
+            let m = rng.range(3, most.min(plan.sheets.len()) as i64) as usize;
             let mut chosen = vec![order[0]];
             let mut waste: Vec<f64> = (0..plan.sheets.len()).map(|s| (room - filled[s]) as f64 + 1.0).collect();
             waste[order[0]] = 0.0;
@@ -65,7 +61,7 @@ pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, budget
                 chosen.push(s);
                 waste[s] = 0.0;
             }
-            let cap = (spent + DRAW_BUDGET).min(budget);
+            let cap = (spent + settings.last_draw_budget).min(budget);
             if deal(instance, &mut plan, &chosen, room, &mut spent, cap) {
                 continue 'freed;
             }
@@ -182,7 +178,8 @@ mod tests {
         let one =
             || pack(&instance, &[0], Choice::Area, Split::ShorterLeftover, &Opening::only(&instance, 0)).expect("a sheet").sheets.remove(0);
         let plan = SheetPlan { sheets: (0..4).map(|_| one()).collect() };
-        let plan = empty_sheets(&instance, plan, 100_000, cost_bound(&instance));
+        let settings = SheetSettings { last_budget: 100_000, ..SheetSettings::default() };
+        let plan = empty_sheets(&instance, plan, &settings, cost_bound(&instance));
         assert_eq!(plan.sheets.len(), 1);
         assert_eq!(check(&instance, &plan), Ok(()));
     }

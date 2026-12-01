@@ -58,7 +58,7 @@ pub(super) fn sequential_value_correction(
     let mut local_spent = 0u64;
 
     let mut spent = 0u64;
-    let mut powers = Powers::new(settings.passes, crate::power::BAR_TOP);
+    let mut powers = Powers::new(settings.passes, crate::power::BAR_SWEEP);
     for pass in 0..settings.passes {
         if spent >= settings.budget {
             break;

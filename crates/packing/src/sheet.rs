@@ -825,7 +825,7 @@ fn pieces(instance: &SheetInstance, order: Order) -> Vec<usize> {
 
 /// How long the sheets' search goes on. Its work is counted, not timed: no clock, and a run
 /// gives the same plan every time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SheetSettings {
     /// Pieces the ruin and recreate may lay, all its attempts together.
     pub budget: u64,
@@ -842,6 +842,27 @@ pub struct SheetSettings {
     /// Pieces the search emptying the last sheets may lay, all its tries together.
     pub last_budget: u64,
     pub seed: u64,
+
+    // How the searches search: each tuned on the bench (docs/model/packing.md#bench).
+    /// The ruin and recreate: the share of the attempts a sheet is passed over though it would
+    /// take the piece; the share of the pieces taken off other sheets, at most `ruin_most`; how
+    /// much the pieces' areas are shaken before they are laid back, largest first.
+    pub blink: f64,
+    pub ruin_share: f64,
+    pub ruin_most: u32,
+    pub shake: f64,
+    /// The value correction's power (`power.rs`): swept from 1 to `power_top` over the first
+    /// `power_sweep` passes, then drawn within `power_jitter` around the best plan's.
+    pub power_sweep: u32,
+    pub power_top: f64,
+    pub power_jitter: f64,
+    /// The last sheets' search: at most `last_most` sheets dealt again, `last_draws` groups drawn
+    /// at random, each searched within `last_draw_budget` pieces laid.
+    pub last_most: u32,
+    pub last_draws: u32,
+    pub last_draw_budget: u64,
+    /// How much offcut value the polish gives up for fewer cuts.
+    pub polish_tolerance: f64,
 }
 
 impl Default for SheetSettings {
@@ -854,6 +875,17 @@ impl Default for SheetSettings {
             svc_budget: 20_000_000,
             last_budget: 2_000_000,
             seed: 0x5eed,
+            blink: 0.05,
+            ruin_share: 0.1,
+            ruin_most: 8,
+            shake: 0.3,
+            power_sweep: 10,
+            power_top: 2.0,
+            power_jitter: 0.3,
+            last_most: 6,
+            last_draws: 50,
+            last_draw_budget: 20_000,
+            polish_tolerance: 0.03,
         }
     }
 }
@@ -884,8 +916,8 @@ pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<
     // One sheet at the bound: nothing to deal between sheets, the polish lays it out.
     let alone = best.sheets.len() == 1 && instance.cost(&best) <= bound;
     let best = if alone { best } else { ruin::ruin_and_recreate(instance, best, settings, bound) };
-    let mut best = last::empty_sheets(instance, best, settings.last_budget, bound);
-    polish::polish(instance, &mut best);
+    let mut best = last::empty_sheets(instance, best, settings, bound);
+    polish::polish(instance, &mut best, settings.polish_tolerance);
     Ok(best)
 }
 
@@ -1050,8 +1082,18 @@ mod tests {
     }
 
     /// Short searches, for the many random instances.
-    const QUICK: SheetSettings =
-        SheetSettings { budget: 50_000, stall: 200, stall_at_bound: 200, svc_passes: 5, svc_budget: 200_000, last_budget: 20_000, seed: 1 };
+    fn quick() -> SheetSettings {
+        SheetSettings {
+            budget: 50_000,
+            stall: 200,
+            stall_at_bound: 200,
+            svc_passes: 5,
+            svc_budget: 200_000,
+            last_budget: 20_000,
+            seed: 1,
+            ..SheetSettings::default()
+        }
+    }
 
     /// A plan of these trees, each a sheet of the first stock.
     fn plan(cuts: Vec<Cut>) -> SheetPlan {
@@ -1235,7 +1277,7 @@ mod tests {
             let first_cuts = [FirstCuts::Any, FirstCuts::AcrossLength, FirstCuts::AcrossWidth][rng.range(0, 2) as usize];
             let stages = Some(rng.range(2, 4) as u32);
             let inst = SheetInstance { stages, first_cuts, ..instance(length, width, rng.range(0, 3), &items) };
-            let plan = solve_with(&inst, &QUICK).unwrap();
+            let plan = solve_with(&inst, &quick()).unwrap();
             check(&inst, &plan).unwrap();
             assert!(plan.sheets.len() as u64 >= lower_bound(&inst));
         }
@@ -1320,7 +1362,7 @@ mod tests {
                 keep: (rng.range(0, 1) == 1).then(|| (rng.range(1, length), rng.range(1, width))),
                 ..instance(length, width, rng.range(0, 3), &items)
             };
-            let plan = solve_with(&inst, &QUICK).unwrap();
+            let plan = solve_with(&inst, &quick()).unwrap();
             check(&inst, &plan).unwrap();
             assert!(inst.cost(&plan) >= cost_bound(&inst));
         }
@@ -1337,7 +1379,7 @@ mod tests {
                 .map(|_| (rng.range(1, length - 2 * trim), rng.range(1, width - 2 * trim), rng.range(1, 4) as u32, rng.range(0, 1) == 1))
                 .collect();
             let inst = SheetInstance { trim, ..instance(length, width, kerf, &items) };
-            let plan = solve_with(&inst, &QUICK).unwrap();
+            let plan = solve_with(&inst, &quick()).unwrap();
             check(&inst, &plan).unwrap();
             assert!(plan.sheets.len() as u64 >= lower_bound(&inst));
         }
