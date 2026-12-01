@@ -36,22 +36,102 @@ pub fn run(dir: &Path, sheets: bool, options: &Options) -> Result<Vec<Run>, Stri
         .collect();
     paths.sort();
     let mut runs = Vec::new();
+    let mut workshop: Vec<(String, Workshop, Workshop)> = Vec::new();
     for path in paths.into_iter() {
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let json: Value = serde_json::from_str(&text).map_err(|e| format!("{name}: {e}"))?;
         let problem = json["input"]["problem_type"].as_str().unwrap_or_default();
-        let run = match (problem, sheets) {
+        let (run, compared) = match (problem, sheets) {
             ("rectangleguillotine", true) => run_sheets(&name, &json, options)?,
-            ("onedimensional", false) => run_bars(&name, &json, options)?,
+            ("onedimensional", false) => (run_bars(&name, &json, options)?, None),
             _ => continue,
         };
+        if let Some((ours, ocl)) = compared {
+            workshop.push((name.clone(), ours, ocl));
+        }
         runs.push(run);
         if runs.len() >= options.first {
             break;
         }
     }
+    if !workshop.is_empty() {
+        print_workshop(&workshop);
+    }
     Ok(runs)
+}
+
+/// What a plan means in the workshop: its saw cuts (the trim's apart), their length, and its
+/// offcuts — the largest one first, the one a plan with leftovers makes as large as it can.
+#[derive(Default, Clone, Copy)]
+struct Workshop {
+    cuts: u64,
+    /// In millimetres.
+    cut_length: f64,
+    offcuts: u64,
+    /// In square metres.
+    largest_offcut: f64,
+}
+
+/// Ours against OCL's, in all, then cut list by cut list in `target/packing-bench/ocl-workshop.csv`.
+fn print_workshop(rows: &[(String, Workshop, Workshop)]) {
+    let total = |f: &dyn Fn(&Workshop) -> f64, ours: bool| rows.iter().map(|(_, o, c)| f(if ours { o } else { c })).sum::<f64>();
+    let line = |what: &str, f: &dyn Fn(&Workshop) -> f64| {
+        let (o, c) = (total(f, true), total(f, false));
+        println!("  {what:<26} ours {o:>12.1}  ocl {c:>12.1}  ({:+.1} %)", 100.0 * (o - c) / c.max(1e-9));
+    };
+    line("saw cuts", &|w| w.cuts as f64);
+    line("cut length (m)", &|w| w.cut_length / 1000.0);
+    line("offcuts", &|w| w.offcuts as f64);
+    line("largest offcuts (m², sum)", &|w| w.largest_offcut);
+    let larger = rows.iter().filter(|(_, o, c)| o.largest_offcut > c.largest_offcut * 1.001).count();
+    let smaller = rows.iter().filter(|(_, o, c)| o.largest_offcut < c.largest_offcut * 0.999).count();
+    println!("  largest offcut: ours larger on {larger}, smaller on {smaller} of {}", rows.len());
+    let mut csv = String::from("instance,cuts,ocl_cuts,cut_length_mm,ocl_cut_length_mm,offcuts,ocl_offcuts,largest_m2,ocl_largest_m2\n");
+    for (name, o, c) in rows {
+        csv.push_str(&format!(
+            "{name},{},{},{:.1},{:.1},{},{},{:.4},{:.4}\n",
+            o.cuts, c.cuts, o.cut_length, c.cut_length, o.offcuts, c.offcuts, o.largest_offcut, c.largest_offcut
+        ));
+    }
+    let path = Path::new("target/packing-bench/ocl-workshop.csv");
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, csv);
+}
+
+/// Our plan's workshop figures, lengths in the instance's units (`per_mm` of them a millimetre).
+fn ours(plan: &sheet::SheetPlan, per_mm: f64) -> Workshop {
+    let cuts: Vec<sheet::SawCut> = plan.sheets.iter().flat_map(|s| s.cut.cuts()).collect();
+    let offcuts = sheet::offcuts(plan);
+    Workshop {
+        cuts: cuts.len() as u64,
+        cut_length: cuts.iter().map(|c| c.length as f64).sum::<f64>() / per_mm,
+        offcuts: offcuts.len() as u64,
+        largest_offcut: offcuts.iter().map(|o| o.length as f64 * o.width as f64).fold(0.0, f64::max) / (per_mm * per_mm * 1e6),
+    }
+}
+
+/// OCL's plan's workshop figures, from the layouts harvested (inches), each as many times as
+/// bins repeat it; `None` for a cut list harvested without them.
+fn theirs(json: &Value) -> Option<Workshop> {
+    const MM: f64 = 25.4;
+    let bins = json["ocl"]["bins"].as_array()?;
+    let mut w = Workshop::default();
+    for bin in bins {
+        let count = bin["count"].as_u64().unwrap_or(1);
+        for cut in bin["cuts"].as_array()?.iter().filter(|c| c["depth"].as_i64().unwrap_or(1) > 0) {
+            w.cuts += count;
+            w.cut_length += count as f64 * cut["length"].as_f64().unwrap_or(0.0) * MM;
+        }
+        for leftover in bin["leftovers"].as_array()? {
+            w.offcuts += count;
+            let area = leftover["length"].as_f64().unwrap_or(0.0) * leftover["width"].as_f64().unwrap_or(0.0) * MM * MM / 1e6;
+            w.largest_offcut = w.largest_offcut.max(area);
+        }
+    }
+    Some(w)
 }
 
 /// A length of OCL's, in inches, as PackingSolver makes it an integer.
@@ -85,7 +165,7 @@ fn ocl_cost(json: &Value, costs: &[Cost]) -> Result<u64, String> {
     Ok(used.iter().zip(costs).map(|(n, &c)| n.as_u64().unwrap_or(0) * c as u64).sum())
 }
 
-fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<Run, String> {
+fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Option<(Workshop, Workshop)>), String> {
     let units = Units::of(json);
     let instance = &json["input"]["instance"];
     let parameters = &instance["parameters"];
@@ -145,14 +225,16 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<Run, String
     let plan = sheet::solve_with(&inst, &options.sheet).map_err(|e| format!("{name}: {e:?}"))?;
     let millis = start.elapsed().as_secs_f64() * 1e3;
     sheet::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
-    Ok(Run {
+    let compared = theirs(json).map(|t| (ours(&plan, units.0 / 25.4), t));
+    let run = Run {
         instance: name.to_owned(),
         best_known: Some(ocl_cost(json, &costs).map_err(|e| format!("{name}: {e}"))?),
         bound: sheet::cost_bound(&inst) as u64,
         ours: inst.cost(&plan) as u64,
         millis,
         costed: true,
-    })
+    };
+    Ok((run, compared))
 }
 
 fn run_bars(name: &str, json: &Value, options: &Options) -> Result<Run, String> {
