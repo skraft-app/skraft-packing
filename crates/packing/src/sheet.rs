@@ -158,6 +158,27 @@ pub struct Offcut {
     pub width: Length,
 }
 
+/// Every rectangle a plan leaves uncut, worth keeping or not.
+pub fn offcuts(plan: &SheetPlan) -> Vec<Offcut> {
+    let mut all = Vec::new();
+    for (s, sheet) in plan.sheets.iter().enumerate() {
+        sheet.cut.offcuts(&mut |c| all.push(Offcut { sheet: s, x: c.x, y: c.y, length: c.length, width: c.width }));
+    }
+    all
+}
+
+/// A cut of the saw: where it starts, how long it runs, which way, and its stage (1: the first
+/// cuts across the sheet's usable rectangle). The trim's cuts are not among them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SawCut {
+    pub x: Length,
+    pub y: Length,
+    pub length: Length,
+    /// Runs along `y`, cutting across the length (parts side by side along `x`).
+    pub across_x: bool,
+    pub stage: u32,
+}
+
 /// The offcuts of a plan worth keeping: the trees' offcuts at least `keep`, either way.
 pub fn kept_offcuts(instance: &SheetInstance, plan: &SheetPlan) -> Vec<Offcut> {
     let mut kept = Vec::new();
@@ -187,6 +208,37 @@ impl Cut {
         let mut placements = Vec::new();
         self.collect(&mut placements);
         placements
+    }
+
+    /// The saw's cuts of the tree, parents first: one past each part of a split, unless the
+    /// part reaches the end of the split's rectangle.
+    pub fn cuts(&self) -> Vec<SawCut> {
+        fn walk(cut: &Cut, series: Option<(bool, u32)>, found: &mut Vec<SawCut>) {
+            let Content::Split { along_x, parts } = &cut.content else { return };
+            let along_x = *along_x;
+            let stage = match series {
+                None => 1,
+                Some((way, stage)) if way == along_x => stage,
+                Some((_, stage)) => stage + 1,
+            };
+            for part in parts {
+                let (end, limit) =
+                    if along_x { (part.x + part.length, cut.x + cut.length) } else { (part.y + part.width, cut.y + cut.width) };
+                if end < limit {
+                    found.push(if along_x {
+                        SawCut { x: end, y: cut.y, length: cut.width, across_x: true, stage }
+                    } else {
+                        SawCut { x: cut.x, y: end, length: cut.length, across_x: false, stage }
+                    });
+                }
+            }
+            for part in parts {
+                walk(part, Some((along_x, stage)), found);
+            }
+        }
+        let mut found = Vec::new();
+        walk(self, None, &mut found);
+        found
     }
 
     /// Calls `found` on each offcut of the tree.
@@ -1259,5 +1311,23 @@ mod tests {
             check(&inst, &plan).unwrap();
             assert!(plan.sheets.len() as u64 >= lower_bound(&inst));
         }
+    }
+
+    #[test]
+    fn a_tree_tells_its_saw_cuts_and_its_offcuts() {
+        // A 10 × 10 sheet, a kerf of 1: a 4-wide strip, then a 5-wide offcut; the strip cut
+        // across into a 4 × 6 piece and a 4 × 3 offcut.
+        let piece = Cut { x: 0, y: 0, length: 4, width: 6, content: Content::Piece { item: 0, turned: false } };
+        let below = Cut { x: 0, y: 7, length: 4, width: 3, content: Content::Offcut };
+        let strip = Cut { x: 0, y: 0, length: 4, width: 10, content: Content::Split { along_x: false, parts: vec![piece, below] } };
+        let rest = Cut { x: 5, y: 0, length: 5, width: 10, content: Content::Offcut };
+        let sheet = Cut { x: 0, y: 0, length: 10, width: 10, content: Content::Split { along_x: true, parts: vec![strip, rest] } };
+        assert_eq!(
+            sheet.cuts(),
+            vec![SawCut { x: 4, y: 0, length: 10, across_x: true, stage: 1 }, SawCut { x: 0, y: 6, length: 4, across_x: false, stage: 2 },]
+        );
+        let plan = SheetPlan { sheets: vec![Sheet { stock: 0, cut: sheet }] };
+        let areas: Vec<Length> = offcuts(&plan).iter().map(|o| o.length * o.width).collect();
+        assert_eq!(areas, vec![12, 50]);
     }
 }
