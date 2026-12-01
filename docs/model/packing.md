@@ -210,6 +210,10 @@ which is how the grain is respected.
      above deal pieces to sheets the greedy lays out and stay one sheet above; the greedy
      never plans a strip as a whole. Earlier, before the ruin and recreate, it found no more
      and lost a plan; with 5 million children it found fewer.
+     Of a level's children, only as many as the beam takes are sorted, a part at a time, by
+     their guide then their rank: the order of a stable sort of them all. The nodes' pieces
+     left share one table, and the twins are found by a quick hash. **Why**: sorting the
+     children, hashing and allocating took most of the search's time.
   6. **The offcuts polished** (`sheet/polish.rs`), with offcuts to keep: each sheet's pieces
      laid out again under the greedy's 108 settings, and squeezed into the shortest band of the
      sheet along its length, then its width (by bisection, the band's first cuts its way), the

@@ -9,6 +9,7 @@
 //! or the budget's end.
 
 use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use super::svc::{Kind, Layout, Pattern, Pile, Stack, Strip, in_strip, kinds, materialise};
 use super::{FirstCuts, SheetInstance, SheetPlan};
@@ -104,12 +105,11 @@ struct Step {
     along_y: bool,
 }
 
-#[derive(Clone)]
+/// A node; the pieces it has left, per kind, are in the beam's table, in its row.
 struct Node {
     /// Its last step, `usize::MAX` for the root.
     step: usize,
     front: Front,
-    left: Vec<u32>,
     /// Of the pieces left, for the copies of a node.
     hash: u64,
     /// The area of the pieces laid.
@@ -122,6 +122,41 @@ struct Child {
     front: Front,
     hash: u64,
     guide: f64,
+}
+
+/// A quick hasher for the nodes seen: multiplied and rotated words, as rustc's. Only which nodes
+/// are in the set matters, never their order.
+#[derive(Default)]
+struct QuickHasher(u64);
+
+impl Hasher for QuickHasher {
+    fn finish(&self) -> u64 {
+        // The table takes the top bits and the low ones: mixed once more.
+        self.0 ^ (self.0 >> 32)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u64(u64::from(byte));
+        }
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+
+    fn write_i64(&mut self, word: i64) {
+        self.write_u64(word as u64);
+    }
+
+    fn write_usize(&mut self, word: usize) {
+        self.write_u64(word as u64);
+    }
+}
+
+/// Children by their guide, then in their order: what a stable sort by the guide gives.
+fn by_guide(a: &(f64, usize), b: &(f64, usize)) -> std::cmp::Ordering {
+    a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))
 }
 
 /// The layouts of at most `sheets` sheets, and the area the last one's strips take, while the
@@ -152,26 +187,46 @@ fn search(
         FirstCuts::Any => &[true, false],
     };
     let piles = instance.stages.is_none_or(|n| n >= 3);
+    // Each kind's ways of lying, with the kerf: turned, its lengths along and across the strip;
+    // strips along `x` (`along_y`), then along `y`.
+    type Lying = Vec<(bool, Length, Length)>;
+    let lying: Vec<[Lying; 2]> = kinds
+        .iter()
+        .map(|kind| {
+            [true, false].map(|along_y| {
+                let sized = |turned| in_strip(kind, turned, along_y);
+                kind.orientations().map(|turned| (turned, sized(turned).0 + k, sized(turned).1 + k)).collect()
+            })
+        })
+        .collect();
     let mut rng = Rng(0x57a1_5eed);
     let keys: Vec<u64> = kinds.iter().map(|_| rng.range(1, i64::MAX - 1) as u64).collect();
 
     let taken = |f: &Front| (f.strip + f.depth) as i128 * if f.along_y { length } else { width } as i128;
+    let count = kinds.len();
+    // Reused from one level to the next: the children, their order, the nodes seen, and the
+    // pieces the nodes have left, a row per node.
+    let mut children: Vec<Child> = Vec::new();
+    let mut order: Vec<(f64, usize)> = Vec::new();
+    let mut seen: HashSet<(u64, Front), BuildHasherDefault<QuickHasher>> = HashSet::default();
+    let mut left: Vec<u32> = Vec::new();
+    let mut next_left: Vec<u32> = Vec::new();
     let mut beam = 32usize;
     while *spent < budget {
         // Both guides in turn: the share wasted, then over the pieces' mean area.
         for by_size in [true, false] {
             let mut steps: Vec<Step> = Vec::new();
             let front = Front { sheets: 0, along_y: true, strip: 0, depth: 0, stack: 0, width: 0, pile: 0, last: 0, last_width: 0 };
-            let left = kinds.iter().map(|kind| kind.items.len() as u32).collect();
-            let mut nodes = vec![Node { step: usize::MAX, front, left, hash: 0, area: 0 }];
+            left.clear();
+            left.extend(kinds.iter().map(|kind| kind.items.len() as u32));
+            let mut nodes = vec![Node { step: usize::MAX, front, hash: 0, area: 0 }];
             let mut whole = true;
             for laid in 1..=pieces {
-                let mut children: Vec<Child> = Vec::new();
+                children.clear();
                 for (n, node) in nodes.iter().enumerate() {
-                    let mut lay = |kind: usize, turned: bool, begins: Begins, along_y: bool| {
+                    let left = &left[n * count..(n + 1) * count];
+                    let mut lay = |kind: usize, (turned, la, lc): (bool, Length, Length), begins: Begins, along_y: bool| {
                         *spent += 1;
-                        let (la, lc) = in_strip(&kinds[kind], turned, along_y);
-                        let (la, lc) = (la + k, lc + k);
                         let (along, across) = if along_y { (length, width) } else { (width, length) };
                         let f = node.front;
                         let mut front = match begins {
@@ -204,29 +259,28 @@ fn search(
                         let step = Step { parent: node.step, kind, turned, begins, along_y };
                         children.push(Child { parent: n, step, front, hash: node.hash.wrapping_add(keys[kind]), guide });
                     };
-                    for (kind, _) in node.left.iter().enumerate().filter(|&(_, &left)| left > 0) {
+                    for (kind, _) in left.iter().enumerate().filter(|&(_, &left)| left > 0) {
                         if node.front.sheets == 0 {
                             break;
                         }
                         let along_y = node.front.along_y;
-                        for turned in kinds[kind].orientations() {
-                            let la = in_strip(&kinds[kind], turned, along_y).0 + k;
+                        for &lies in &lying[kind][usize::from(!along_y)] {
+                            let la = lies.1;
                             let f = &node.front;
                             if piles && (la < f.last_width || (la == f.last_width && kind >= f.last)) {
-                                lay(kind, turned, Begins::Nothing, along_y);
+                                lay(kind, lies, Begins::Nothing, along_y);
                             }
-                            lay(kind, turned, Begins::Stack, along_y);
-                            lay(kind, turned, Begins::Strip, along_y);
+                            lay(kind, lies, Begins::Stack, along_y);
+                            lay(kind, lies, Begins::Strip, along_y);
                         }
                     }
                     // A new sheet only when no piece left goes on this one.
-                    if node.front.sheets < sheets
-                        && (node.front.sheets == 0 || !fits(&node.front, kinds, &node.left, (length, width), k, piles))
+                    if node.front.sheets < sheets && (node.front.sheets == 0 || !fits(&node.front, kinds, left, (length, width), k, piles))
                     {
-                        for (kind, _) in node.left.iter().enumerate().filter(|&(_, &left)| left > 0) {
+                        for (kind, _) in left.iter().enumerate().filter(|&(_, &left)| left > 0) {
                             for &along_y in ways {
-                                for turned in kinds[kind].orientations() {
-                                    lay(kind, turned, Begins::Sheet, along_y);
+                                for &lies in &lying[kind][usize::from(!along_y)] {
+                                    lay(kind, lies, Begins::Sheet, along_y);
                                 }
                             }
                         }
@@ -236,25 +290,41 @@ fn search(
                     nodes.clear();
                     break;
                 }
-                children.sort_by(|a, b| a.guide.total_cmp(&b.guide));
-                let mut seen: HashSet<(u64, Front)> = HashSet::new();
-                let mut next: Vec<Node> = Vec::new();
-                for child in children {
+                order.clear();
+                order.extend(children.iter().enumerate().map(|(c, child)| (child.guide, c)));
+                seen.clear();
+                next_left.clear();
+                let mut next: Vec<Node> = Vec::with_capacity(beam.min(order.len()));
+                // Only the first are needed, a few more for the twins: sorted a part at a time.
+                let mut sorted = 0;
+                for at in 0..order.len() {
                     if next.len() == beam {
                         whole = false;
                         break;
                     }
+                    if at == sorted {
+                        let part = (2 * beam).min(order.len() - at);
+                        let rest = &mut order[at..];
+                        if part < rest.len() {
+                            rest.select_nth_unstable_by(part, by_guide);
+                        }
+                        rest[..part].sort_unstable_by(by_guide);
+                        sorted += part;
+                    }
+                    let child = &children[order[at].1];
                     if !seen.insert((child.hash, child.front)) {
                         continue;
                     }
                     let parent = &nodes[child.parent];
-                    let mut left = parent.left.clone();
-                    left[child.step.kind] -= 1;
+                    let row = next_left.len();
+                    next_left.extend_from_slice(&left[child.parent * count..(child.parent + 1) * count]);
+                    next_left[row + child.step.kind] -= 1;
                     let area = parent.area + areas[child.step.kind];
                     steps.push(child.step);
-                    next.push(Node { step: steps.len() - 1, front: child.front, left, hash: child.hash, area });
+                    next.push(Node { step: steps.len() - 1, front: child.front, hash: child.hash, area });
                 }
                 nodes = next;
+                std::mem::swap(&mut left, &mut next_left);
                 if *spent >= budget && laid < pieces {
                     return None;
                 }
