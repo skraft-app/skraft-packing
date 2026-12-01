@@ -227,6 +227,17 @@ which is how the grain is respected.
      sheets had 40-50 % more cuts of stages 1 and 2 than PackingSolver's, 30 % fewer of stage
      3. Shelves are not tried within the search: five times the time for a little offcut. PackingSolver's leftovers objective
      squeezes its last bin the same way.
+  7. **The waste gathered on the last sheet** (`strips::gathered`), with one format and offcuts
+     to keep: the search over strips again, on as many sheets, the last one's strips limited to
+     an area — at first a little less than the polished plan's largest offcut leaves. The other
+     sheets must then be fuller and can spare less. Each plan found, the one of its last beam
+     whose last sheet takes the least, lowers the limit below what that sheet takes, until none
+     is found or 2 million children are looked at in all (`gather_budget`). The last plan found
+     is polished, and kept if it costs no more and its offcuts are worth more. **Why**: on the
+     real cut lists, 93 % of the offcut area lost to OpenCutList was on plans of two sheets or
+     more, where its pieces are dealt to leave one sheet emptier; the polish lays each sheet
+     out alone. 5 million children gain little more, for 1.8 to 1.9 times the time rather than
+     1.3.
 - **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
   (5 million; the last sheets' search and the one over strips have their own budgets), and
   attempts in a row without progress (10 000; 300 once at the cost bound with offcuts to keep, `stall_at_bound`, and

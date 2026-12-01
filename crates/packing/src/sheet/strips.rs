@@ -30,10 +30,39 @@ pub(super) fn fewer_sheets(instance: &SheetInstance, plan: &mut SheetPlan, budge
 /// within `budget` children looked at.
 fn on_sheets(instance: &SheetInstance, sheets: u64, budget: u64) -> Option<SheetPlan> {
     let kinds = kinds(instance);
-    let (layouts, _) = search(instance, &kinds, sheets, budget)?;
+    let (layouts, _) = search(instance, &kinds, sheets, None, &mut 0, budget)?;
+    Some(plan_of(instance, &kinds, layouts))
+}
+
+fn plan_of(instance: &SheetInstance, kinds: &[Kind], layouts: Vec<Layout>) -> SheetPlan {
     let uses: Vec<(Pattern, u64)> =
         layouts.into_iter().map(|layout| (Pattern { stock: 0, layout, counts: vec![0; kinds.len()] }, 1)).collect();
-    Some(materialise(instance, &kinds, &uses))
+    materialise(instance, kinds, &uses)
+}
+
+/// A plan of as many sheets as `plan` whose last one takes the least the search finds, the rest
+/// of it one offcut from edge to edge: it looks for a last sheet taking less than `plan`'s
+/// largest offcut leaves, then less again, within `budget` children looked at in all. One format
+/// only.
+pub(super) fn gathered(instance: &SheetInstance, plan: &SheetPlan, budget: u64) -> Option<SheetPlan> {
+    if instance.stock.len() != 1 || plan.sheets.is_empty() {
+        return None;
+    }
+    let (inner, k) = (instance.inner(0), instance.kerf);
+    let room = (inner.l + k) as i128 * (inner.w + k) as i128;
+    let mut largest = 0i128;
+    for sheet in &plan.sheets {
+        sheet.cut.offcuts(&mut |c| largest = largest.max(c.length as i128 * c.width as i128));
+    }
+    let kinds = kinds(instance);
+    let mut limit = room - largest - 1;
+    let mut spent = 0u64;
+    let mut best = None;
+    while let Some((layouts, taken)) = search(instance, &kinds, plan.sheets.len() as u64, Some(limit), &mut spent, budget) {
+        best = Some(layouts);
+        limit = taken - 1;
+    }
+    best.map(|layouts| plan_of(instance, &kinds, layouts))
 }
 
 /// Where a node lays its next piece. All lengths have the kerf.
@@ -95,8 +124,17 @@ struct Child {
     guide: f64,
 }
 
-/// The layouts of the sheets, and the children looked at.
-fn search(instance: &SheetInstance, kinds: &[Kind], sheets: u64, budget: u64) -> Option<(Vec<Layout>, u64)> {
+/// The layouts of at most `sheets` sheets, and the area the last one's strips take, while the
+/// children looked at, added to `spent`, are fewer than `budget`. With a `limit` on that area,
+/// the plan of the last beam whose last sheet takes the least; else its first by the guide.
+fn search(
+    instance: &SheetInstance,
+    kinds: &[Kind],
+    sheets: u64,
+    limit: Option<i128>,
+    spent: &mut u64,
+    budget: u64,
+) -> Option<(Vec<Layout>, i128)> {
     let k = instance.kerf;
     let inner = instance.inner(0);
     let (length, width) = (inner.l + k, inner.w + k);
@@ -104,7 +142,7 @@ fn search(instance: &SheetInstance, kinds: &[Kind], sheets: u64, budget: u64) ->
     let areas: Vec<i128> = kinds.iter().map(|kind| (kind.length + k) as i128 * (kind.width + k) as i128).collect();
     let pieces: usize = kinds.iter().map(|kind| kind.items.len()).sum();
     let total: i128 = kinds.iter().zip(&areas).map(|(kind, a)| kind.items.len() as i128 * a).sum();
-    let spare = sheets as i128 * room - total;
+    let spare = (sheets as i128 - 1) * room + limit.unwrap_or(room) - total;
     if spare < 0 || pieces == 0 {
         return None;
     }
@@ -117,9 +155,9 @@ fn search(instance: &SheetInstance, kinds: &[Kind], sheets: u64, budget: u64) ->
     let mut rng = Rng(0x57a1_5eed);
     let keys: Vec<u64> = kinds.iter().map(|_| rng.range(1, i64::MAX - 1) as u64).collect();
 
-    let mut spent = 0u64;
+    let taken = |f: &Front| (f.strip + f.depth) as i128 * if f.along_y { length } else { width } as i128;
     let mut beam = 32usize;
-    while spent < budget {
+    while *spent < budget {
         // Both guides in turn: the share wasted, then over the pieces' mean area.
         for by_size in [true, false] {
             let mut steps: Vec<Step> = Vec::new();
@@ -131,7 +169,7 @@ fn search(instance: &SheetInstance, kinds: &[Kind], sheets: u64, budget: u64) ->
                 let mut children: Vec<Child> = Vec::new();
                 for (n, node) in nodes.iter().enumerate() {
                     let mut lay = |kind: usize, turned: bool, begins: Begins, along_y: bool| {
-                        spent += 1;
+                        *spent += 1;
                         let (la, lc) = in_strip(&kinds[kind], turned, along_y);
                         let (la, lc) = (la + k, lc + k);
                         let (along, across) = if along_y { (length, width) } else { (width, length) };
@@ -147,6 +185,9 @@ fn search(instance: &SheetInstance, kinds: &[Kind], sheets: u64, budget: u64) ->
                         front.depth = front.depth.max(front.pile);
                         (front.last, front.last_width) = (kind, la);
                         if front.stack + front.width > along || front.strip + front.depth > across {
+                            return;
+                        }
+                        if front.sheets == sheets && limit.is_some_and(|limit| taken(&front) > limit) {
                             return;
                         }
                         let area = node.area + areas[kind];
@@ -214,12 +255,13 @@ fn search(instance: &SheetInstance, kinds: &[Kind], sheets: u64, budget: u64) ->
                     next.push(Node { step: steps.len() - 1, front: child.front, left, hash: child.hash, area });
                 }
                 nodes = next;
-                if spent >= budget {
+                if *spent >= budget && laid < pieces {
                     return None;
                 }
             }
-            if let Some(node) = nodes.first() {
-                return Some((layouts(kinds, k, &steps, node.step), spent));
+            let found = if limit.is_some() { nodes.iter().min_by_key(|n| (n.front.sheets, taken(&n.front))) } else { nodes.first() };
+            if let Some(node) = found {
+                return Some((layouts(kinds, k, &steps, node.step), taken(&node.front)));
             }
             // Every node seen: no such plan of strips.
             if whole {
@@ -276,7 +318,7 @@ fn layouts(kinds: &[Kind], k: Length, steps: &[Step], mut last: usize) -> Vec<La
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sheet::{SheetItem, SheetStock, check};
+    use crate::sheet::{Choice, Opening, SheetItem, SheetStock, Split, check, pack};
 
     #[test]
     fn strips_of_stacks_fill_a_sheet() {
@@ -298,6 +340,33 @@ mod tests {
         let plan = on_sheets(&instance, 1, 100_000).expect("one sheet holds them");
         assert_eq!(plan.sheets.len(), 1);
         assert_eq!(check(&instance, &plan), Ok(()));
+    }
+
+    #[test]
+    fn the_waste_gathers_on_the_last_sheet() {
+        // Six 50 × 50 pieces on 100 × 100 sheets, three on each: four fill one, two are left on
+        // the other, half of it one offcut.
+        let instance = SheetInstance {
+            stock: vec![SheetStock::format(100, 100)],
+            kerf: 0,
+            trim: 0,
+            stages: Some(3),
+            first_cuts: FirstCuts::Any,
+            keep: Some((0, 0)),
+            items: vec![SheetItem { length: 50, width: 50, copies: 3, rotate: false }; 2],
+        };
+        let three = |item| {
+            let open = Opening::only(&instance, 0);
+            pack(&instance, &[item; 3], Choice::Area, Split::ShorterLeftover, &open).expect("a sheet").sheets.remove(0)
+        };
+        let spread = SheetPlan { sheets: vec![three(0), three(1)] };
+        assert_eq!(check(&instance, &spread), Ok(()));
+        let plan = gathered(&instance, &spread, 100_000).expect("the waste on one sheet");
+        assert_eq!(check(&instance, &plan), Ok(()));
+        assert_eq!(plan.sheets.len(), 2);
+        assert!(instance.kept_value(&plan) > instance.kept_value(&spread));
+        // Nothing less to take: no plan.
+        assert_eq!(gathered(&instance, &plan, 100_000), None);
     }
 
     #[test]

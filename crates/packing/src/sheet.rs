@@ -844,6 +844,9 @@ pub struct SheetSettings {
     pub last_budget: u64,
     /// Children the search over strips may look at, for each sheet it tries to take off.
     pub strips_budget: u64,
+    /// Children it may look at, in all, to gather the waste on the last sheet, with offcuts to
+    /// keep.
+    pub gather_budget: u64,
     pub seed: u64,
 
     // How the searches search: each tuned on the bench (docs/model/packing.md#bench).
@@ -878,6 +881,7 @@ impl Default for SheetSettings {
             svc_budget: 20_000_000,
             last_budget: 2_000_000,
             strips_budget: 20_000_000,
+            gather_budget: 2_000_000,
             seed: 0x5eed,
             blink: 0.05,
             ruin_share: 0.1,
@@ -925,6 +929,14 @@ pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<
     let mut best = last::empty_sheets(instance, best, settings, bound);
     strips::fewer_sheets(instance, &mut best, settings.strips_budget, bound);
     polish::polish(instance, &mut best, settings.polish_tolerance);
+    if instance.keep.is_some()
+        && let Some(mut gathered) = strips::gathered(instance, &best, settings.gather_budget)
+    {
+        polish::polish(instance, &mut gathered, settings.polish_tolerance);
+        if instance.cost(&gathered) <= instance.cost(&best) && instance.kept_value(&gathered) > instance.kept_value(&best) {
+            best = gathered;
+        }
+    }
     Ok(best)
 }
 
@@ -1098,6 +1110,7 @@ mod tests {
             svc_budget: 200_000,
             last_budget: 20_000,
             strips_budget: 100_000,
+            gather_budget: 20_000,
             seed: 1,
             ..SheetSettings::default()
         }

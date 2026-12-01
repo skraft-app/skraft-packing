@@ -216,6 +216,7 @@ fn set_sheet(settings: &mut SheetSettings, text: &str) -> Result<(), String> {
         "svc_budget" => s.svc_budget = num(value)?,
         "last_budget" => s.last_budget = num(value)?,
         "strips_budget" => s.strips_budget = num(value)?,
+        "gather_budget" => s.gather_budget = num(value)?,
         "seed" => s.seed = num(value)?,
         "blink" => s.blink = num(value)?,
         "ruin_share" => s.ruin_share = num(value)?,
