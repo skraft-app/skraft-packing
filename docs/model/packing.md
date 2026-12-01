@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/sheet/polish.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/sheet/polish.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
 ---
 
 # Cutting plans
@@ -61,7 +61,18 @@ never reads the document.
 - **`solve`** chains its solvers, and stops as soon as a plan reaches the cost bound (with
   nothing to keep):
   1. **First fit and best fit decreasing** (`fit_decreasing`): the better.
-  2. **Sequential value correction** (Belov and Scheithauer, `linear/svc.rs`). Each pass fills
+  2. **Triplets filling bars exactly** (`linear/triplets.rs`), with one format of unlimited
+     copies, when the pieces are three per bar and their lengths fill that many bars to the
+     unit: a depth-first search for their exact cover by triplets. Each bar takes the piece
+     with the fewest pairs completing it; a piece none completes ends the branch. Its pairs
+     are tried the one holding the rarest piece first (the fewest pairs complete it), a little
+     shaken; after 1000 nodes the search restarts, shaken otherwise. A plan found is returned
+     at once: no plan has fewer bars, and nothing is left of them to keep. Found nothing
+     within its budget (200 million groups looked at), the solvers go on. **Why**: on such
+     pieces (Falkenauer's triplets), the value correction and the exchanges end one bar above.
+     The order of the pairs matters most: by the longest second piece first rather than the
+     rarest, few of the plans of 501 pieces are found.
+  3. **Sequential value correction** (Belov and Scheithauer, `linear/svc.rs`). Each pass fills
      the bars one pattern at a time. A pattern is the most valuable that the pieces left allow
      (a bounded knapsack, by depth-first search with the fractional bound), used as many times
      as the demand allows. A piece's value starts at its length. Each pattern then charges its
@@ -72,22 +83,22 @@ never reads the document.
      that cannot beat the best plan so far is given up. With several stocks, each bar is cut
      from the stock whose best pattern gives the most value for its cost, a free offcut first;
      a free offcut's bar is charged at the cheapest paid rate per length, what it saves.
-  3. **Exchanges emptying bars** (after Levine and Ducatelle, `linear/local.rs`), on every
+  4. **Exchanges emptying bars** (after Levine and Ducatelle, `linear/local.rs`), on every
      pass's plan, then on the best. The pieces of the 1 to 3 least filled bars are set free.
      Each other bar then trades up to two of its pieces for up to two free ones, as long as it
      ends fuller. Up to 200 times per descent, it may also stay as full and take in a free
      piece longer than any it gives out, which leaves shorter free pieces, easier to place.
      The least filled bars are the least filled for their length. The free pieces left then
      go on new bars, and the plan is kept if it costs less.
-  4. **Gathering the offcuts** (`local::concentrate`), with offcuts to keep: a piece moved from
+  5. **Gathering the offcuts** (`local::concentrate`), with offcuts to keep: a piece moved from
      one bar to another, or swapped with one of the other's, while the offcuts kept are worth
      more; a bar left empty is dropped.
 - **The searches count their work rather than time it** (`LinearSettings`): passes, nodes per
-  pattern, nodes in all, and the exchanges' work. With no clock and a fixed seed, a run always
-  gives the same plan.
-- **Known weakness**: pieces that fill bars exactly in threes (Falkenauer's triplets) end one
-  bar above the optimum. The exchanges only fill a bar more or keep its fill, while emptying
-  one needs several trades together.
+  pattern, nodes in all, the exchanges' work and the triplets'. With no clock and a fixed seed,
+  a run always gives the same plan.
+- **Known weakness**: bars to fill exactly, or nearly, other than by three pieces each. The
+  exchanges only fill a bar more or keep its fill, while emptying one needs several trades
+  together.
 - **Lower bound** on the bars (on the longest stock): the better of the continuous bound L1
   and Martello and Toth's L2. L2 counts the pieces too long to share a bar, then fills what
   they leave.

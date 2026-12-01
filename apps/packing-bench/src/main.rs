@@ -196,6 +196,8 @@ fn set_linear(settings: &mut LinearSettings, text: &str) -> Result<(), String> {
         "power_jitter" => s.power_jitter = num(value)?,
         "most_emptied" => s.most_emptied = num(value)?,
         "sideways" => s.sideways = num(value)?,
+        "triplet_budget" => s.triplet_budget = num(value)?,
+        "triplet_nodes" => s.triplet_nodes = num(value)?,
         _ => return Err(format!("{name}: no such bar setting")),
     }
     Ok(())

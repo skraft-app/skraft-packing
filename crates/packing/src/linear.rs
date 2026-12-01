@@ -9,6 +9,7 @@ mod group;
 mod local;
 mod stock;
 mod svc;
+mod triplets;
 
 use crate::{Cost, Length, PackingError};
 use group::Bars;
@@ -271,6 +272,10 @@ pub struct LinearSettings {
     /// so they could go round in circles.
     pub most_emptied: u32,
     pub sideways: u32,
+    /// The triplets filling bars exactly: groups its search may look at, all its restarts
+    /// together; nodes it visits before it restarts.
+    pub triplet_budget: u64,
+    pub triplet_nodes: u32,
 }
 
 impl Default for LinearSettings {
@@ -286,6 +291,8 @@ impl Default for LinearSettings {
             power_jitter: 0.3,
             most_emptied: 3,
             sideways: 200,
+            triplet_budget: 200_000_000,
+            triplet_nodes: 1_000,
         }
     }
 }
@@ -307,6 +314,10 @@ pub fn solve_with(instance: &LinearInstance, settings: &LinearSettings) -> Resul
     let mut bars = if stocks.better(&best, &first, &lengths) { best } else { first };
     let bound = cost_bound(instance);
     if !stocks.done_at(&bars, bound) {
+        // No plan is better: as few bars as can be, and nothing left of them to keep.
+        if let Some(perfect) = triplets::perfect(&groups, &stocks, settings.triplet_budget, settings.triplet_nodes, settings.seed) {
+            return Ok(group::to_plan(instance, &groups, &perfect));
+        }
         if let Some(better) = svc::sequential_value_correction(&groups, &stocks, settings, bound, &bars).0 {
             bars = better;
         }
@@ -486,6 +497,27 @@ mod tests {
         assert_eq!(solve(&inst), Err(PackingError::NotEnoughStock));
         let three = LinearPlan { bars: vec![Bar { stock: 0, pieces: vec![Piece { item: 0, offset: 0 }] }; 3] };
         assert_eq!(check(&inst, &three), Err(PackingError::StockExceeded(0)));
+    }
+
+    #[test]
+    fn triplets_fill_their_bars_exactly() {
+        let mut rng = crate::rng::Rng(11);
+        let (bar, kerf, bars) = (1000, 4, 30);
+        let mut items = Vec::new();
+        for _ in 0..bars {
+            // Three pieces and the two cuts between them take the whole bar.
+            let a = rng.range(380, 480);
+            let b = rng.range(255, (bar - 2 * kerf - a) / 2);
+            items.extend([(a, 1), (b, 1), (bar - 2 * kerf - a - b, 1)]);
+        }
+        let mut inst = instance(bar, kerf, &items);
+        for keep in [None, Some(0)] {
+            inst.keep = keep;
+            let plan = solve(&inst).unwrap();
+            check(&inst, &plan).unwrap();
+            assert_eq!(plan.bars.len() as u64, lower_bound(&inst));
+            assert_eq!(plan.bars.len(), bars);
+        }
     }
 
     #[test]
