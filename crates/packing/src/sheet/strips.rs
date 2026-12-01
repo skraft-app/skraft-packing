@@ -95,11 +95,36 @@ enum Begins {
     Sheet,
 }
 
+impl Front {
+    /// The front once a piece of `kind`, `la` along the strip and `lc` across it, is laid.
+    fn laid(&self, kind: usize, (la, lc): (Length, Length), begins: Begins, along_y: bool) -> Front {
+        let f = *self;
+        let mut front = match begins {
+            Begins::Nothing => Front { pile: f.pile + lc, ..f },
+            Begins::Stack => Front { stack: f.stack + f.width, width: la, pile: lc, ..f },
+            Begins::Strip => Front { strip: f.strip + f.depth, depth: 0, stack: 0, width: la, pile: lc, ..f },
+            Begins::Sheet => Front { sheets: f.sheets + 1, along_y, strip: 0, depth: 0, stack: 0, width: la, pile: lc, ..f },
+        };
+        front.depth = front.depth.max(front.pile);
+        (front.last, front.last_width) = (kind, la);
+        front
+    }
+}
+
+/// No step: the root's parent.
+const NONE: u32 = u32::MAX;
+
+/// A place in a table, on 32 bits: the tables are many, and memory ends first.
+fn place(n: usize) -> u32 {
+    u32::try_from(n).expect("a table short of 2^32")
+}
+
 /// A piece laid, after its parent's.
 #[derive(Clone, Copy)]
 struct Step {
-    parent: usize,
-    kind: usize,
+    /// The step before, or `NONE`.
+    parent: u32,
+    kind: u32,
     turned: bool,
     begins: Begins,
     along_y: bool,
@@ -107,8 +132,8 @@ struct Step {
 
 /// A node; the pieces it has left, per kind, are in the beam's table, in its row.
 struct Node {
-    /// Its last step, `usize::MAX` for the root.
-    step: usize,
+    /// Its last step, `NONE` for the root.
+    step: u32,
     front: Front,
     /// Of the pieces left, for the copies of a node.
     hash: u64,
@@ -116,17 +141,23 @@ struct Node {
     area: i128,
 }
 
+/// A node's child: its guide, then its place among the level's, and how it is laid. Its front
+/// and its pieces left are worked out only if the beam looks at it: there are many more children
+/// than nodes.
 struct Child {
-    parent: usize,
-    step: Step,
-    front: Front,
-    hash: u64,
     guide: f64,
+    rank: u32,
+    /// Its parent's place in the beam.
+    parent: u32,
+    kind: u32,
+    turned: bool,
+    begins: Begins,
+    along_y: bool,
 }
 
 /// Children by their guide, then in their order: what a stable sort by the guide gives.
-fn by_guide(a: &(f64, usize), b: &(f64, usize)) -> std::cmp::Ordering {
-    a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))
+fn by_guide(a: &Child, b: &Child) -> std::cmp::Ordering {
+    a.guide.total_cmp(&b.guide).then(a.rank.cmp(&b.rank))
 }
 
 /// The layouts of at most `sheets` sheets, and the area the last one's strips take, while the
@@ -174,10 +205,9 @@ fn search(
 
     let taken = |f: &Front| (f.strip + f.depth) as i128 * if f.along_y { length } else { width } as i128;
     let count = kinds.len();
-    // Reused from one level to the next: the children, their order, the nodes seen, and the
-    // pieces the nodes have left, a row per node.
+    // Reused from one level to the next: the children, the nodes seen, and the pieces the nodes
+    // have left, a row per node.
     let mut children: Vec<Child> = Vec::new();
-    let mut order: Vec<(f64, usize)> = Vec::new();
     let mut seen: HashSet<(u64, Front), QuickHash> = HashSet::default();
     let mut left: Vec<u32> = Vec::new();
     let mut next_left: Vec<u32> = Vec::new();
@@ -189,7 +219,7 @@ fn search(
             let front = Front { sheets: 0, along_y: true, strip: 0, depth: 0, stack: 0, width: 0, pile: 0, last: 0, last_width: 0 };
             left.clear();
             left.extend(kinds.iter().map(|kind| kind.items.len() as u32));
-            let mut nodes = vec![Node { step: usize::MAX, front, hash: 0, area: 0 }];
+            let mut nodes = vec![Node { step: NONE, front, hash: 0, area: 0 }];
             let mut whole = true;
             for laid in 1..=pieces {
                 children.clear();
@@ -198,17 +228,7 @@ fn search(
                     let mut lay = |kind: usize, (turned, la, lc): (bool, Length, Length), begins: Begins, along_y: bool| {
                         *spent += 1;
                         let (along, across) = if along_y { (length, width) } else { (width, length) };
-                        let f = node.front;
-                        let mut front = match begins {
-                            Begins::Nothing => Front { pile: f.pile + lc, ..f },
-                            Begins::Stack => Front { stack: f.stack + f.width, width: la, pile: lc, ..f },
-                            Begins::Strip => Front { strip: f.strip + f.depth, depth: 0, stack: 0, width: la, pile: lc, ..f },
-                            Begins::Sheet => {
-                                Front { sheets: f.sheets + 1, along_y, strip: 0, depth: 0, stack: 0, width: la, pile: lc, ..f }
-                            }
-                        };
-                        front.depth = front.depth.max(front.pile);
-                        (front.last, front.last_width) = (kind, la);
+                        let front = node.front.laid(kind, (la, lc), begins, along_y);
                         if front.stack + front.width > along || front.strip + front.depth > across {
                             return;
                         }
@@ -226,8 +246,8 @@ fn search(
                         }
                         let share = waste as f64 / used as f64;
                         let guide = if by_size { (0.01 + share) / (area as f64 / laid as f64) } else { share };
-                        let step = Step { parent: node.step, kind, turned, begins, along_y };
-                        children.push(Child { parent: n, step, front, hash: node.hash.wrapping_add(keys[kind]), guide });
+                        let rank = place(children.len());
+                        children.push(Child { guide, rank, parent: place(n), kind: place(kind), turned, begins, along_y });
                     };
                     for (kind, _) in left.iter().enumerate().filter(|&(_, &left)| left > 0) {
                         if node.front.sheets == 0 {
@@ -260,38 +280,39 @@ fn search(
                     nodes.clear();
                     break;
                 }
-                order.clear();
-                order.extend(children.iter().enumerate().map(|(c, child)| (child.guide, c)));
                 seen.clear();
                 next_left.clear();
-                let mut next: Vec<Node> = Vec::with_capacity(beam.min(order.len()));
+                let mut next: Vec<Node> = Vec::with_capacity(beam.min(children.len()));
                 // Only the first are needed, a few more for the twins: sorted a part at a time.
                 let mut sorted = 0;
-                for at in 0..order.len() {
+                for at in 0..children.len() {
                     if next.len() == beam {
                         whole = false;
                         break;
                     }
                     if at == sorted {
-                        let part = (2 * beam).min(order.len() - at);
-                        let rest = &mut order[at..];
+                        let part = (2 * beam).min(children.len() - at);
+                        let rest = &mut children[at..];
                         if part < rest.len() {
                             rest.select_nth_unstable_by(part, by_guide);
                         }
                         rest[..part].sort_unstable_by(by_guide);
                         sorted += part;
                     }
-                    let child = &children[order[at].1];
-                    if !seen.insert((child.hash, child.front)) {
+                    let &Child { parent, kind, turned, begins, along_y, .. } = &children[at];
+                    let (p, kind) = (parent as usize, kind as usize);
+                    let parent = &nodes[p];
+                    let (la, lc) = in_strip(&kinds[kind], turned, along_y);
+                    let front = parent.front.laid(kind, (la + k, lc + k), begins, along_y);
+                    let hash = parent.hash.wrapping_add(keys[kind]);
+                    if !seen.insert((hash, front)) {
                         continue;
                     }
-                    let parent = &nodes[child.parent];
                     let row = next_left.len();
-                    next_left.extend_from_slice(&left[child.parent * count..(child.parent + 1) * count]);
-                    next_left[row + child.step.kind] -= 1;
-                    let area = parent.area + areas[child.step.kind];
-                    steps.push(child.step);
-                    next.push(Node { step: steps.len() - 1, front: child.front, hash: child.hash, area });
+                    next_left.extend_from_slice(&left[p * count..(p + 1) * count]);
+                    next_left[row + kind] -= 1;
+                    steps.push(Step { parent: parent.step, kind: place(kind), turned, begins, along_y });
+                    next.push(Node { step: place(steps.len() - 1), front, hash, area: parent.area + areas[kind] });
                 }
                 nodes = next;
                 std::mem::swap(&mut left, &mut next_left);
@@ -327,15 +348,17 @@ fn fits(f: &Front, kinds: &[Kind], left: &[u32], (length, width): (Length, Lengt
 }
 
 /// The sheets' layouts, from the steps up to `last`.
-fn layouts(kinds: &[Kind], k: Length, steps: &[Step], mut last: usize) -> Vec<Layout> {
+fn layouts(kinds: &[Kind], k: Length, steps: &[Step], mut last: u32) -> Vec<Layout> {
     let mut path = Vec::new();
-    while last != usize::MAX {
-        path.push(steps[last]);
-        last = steps[last].parent;
+    while last != NONE {
+        let step = steps[last as usize];
+        path.push(step);
+        last = step.parent;
     }
     let mut layouts: Vec<Layout> = Vec::new();
     for step in path.into_iter().rev() {
-        let width = in_strip(&kinds[step.kind], step.turned, step.along_y).0;
+        let kind = step.kind as usize;
+        let width = in_strip(&kinds[kind], step.turned, step.along_y).0;
         if step.begins == Begins::Sheet {
             layouts.push(Layout { along_y: step.along_y, strips: Vec::new(), rest: None });
         }
@@ -348,7 +371,7 @@ fn layouts(kinds: &[Kind], k: Length, steps: &[Step], mut last: usize) -> Vec<La
             strip.stacks.push(Stack { width, piles: Vec::new(), under: None, beside: Vec::new() });
         }
         let stack = strip.stacks.last_mut().expect("a stack begun");
-        stack.piles.push(Pile { kind: step.kind, turned: step.turned, count: 1 });
+        stack.piles.push(Pile { kind, turned: step.turned, count: 1 });
         let pile: Length = stack.piles.iter().map(|p| in_strip(&kinds[p.kind], p.turned, step.along_y).1 + k).sum();
         strip.depth = strip.depth.max(pile - k);
     }
