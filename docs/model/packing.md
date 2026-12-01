@@ -293,6 +293,12 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   else its area; pieces no stock holds are left out, as OpenCutList leaves them unplaced.
   **Why** OpenCutList's worker rather than a cut list export: the instance is then exactly
   what PackingSolver solves in the workshop, settings and grain groups included.
+- **Copies and projects** (`ocl::distinct`): a cut list harvested several times runs once, by
+  its input; the files stay. The models sharing a cut list, one through another, are a project,
+  whole in one half of `--split`: the parity of the smallest of its models' hashes. **Why**: a
+  model and its backup repeat their cut lists, which would count twice and be in both halves;
+  by the files' rank, each harvest would move lists from one half to the other. Now a project
+  moves only when a model joins it, with a smaller hash.
 - **The workshop, against OpenCutList** (`ocl-sheets`): the harvest keeps OpenCutList's
   layouts too, and the bench sets ours against them: saw cuts (the trims' apart), their
   length, the offcuts and the largest one, in all and per cut list
@@ -306,7 +312,8 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   reference is proven optimal), and the mean and maximum time. It also writes one row per instance to
   `target/packing-bench/results.csv`. A plan that is not valid fails the run.
 - **Options**: `--first <n>` runs only the first `n` instances of each set; `--split train`
-  (or `test`) every other one, the even (or odd) ones. `--passes`, `--pattern-nodes`, `--budget`
+  (or `test`) every other one, the even (or odd) ones; of the real cut lists, half the
+  projects. `--passes`, `--pattern-nodes`, `--budget`
   and `--local-budget` set the bars' searches, `--linear name=value` any of their settings
   (`LinearSettings`); `--sheet name=value` any of the sheets' settings
   (`SheetSettings`: the budgets and stalls, and how the searches search — the ruin and

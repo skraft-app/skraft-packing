@@ -13,7 +13,11 @@
 //! (254 in a metric model: tenths of a millimetre), truncated. A plan is measured by its cost:
 //! each bin's price where OCL has one, else its area — PackingSolver's own default. Pieces no
 //! stock holds are left out, as OCL leaves them unplaced.
+//!
+//! A cut list harvested several times (a model and its backup) runs once, and `--split` keeps a
+//! project whole: the models sharing a cut list, one through another (`distinct`).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
@@ -37,11 +41,17 @@ pub fn run(dir: &Path, sheets: bool, options: &Options) -> Result<Vec<Run>, Stri
     paths.sort();
     let mut runs = Vec::new();
     let mut workshop: Vec<(String, Workshop, Workshop)> = Vec::new();
-    let chosen = paths.into_iter().enumerate().filter(|(i, _)| options.split.is_none_or(|s| i % 2 == s)).map(|(_, p)| p);
-    for path in chosen {
+    let mut lists = Vec::with_capacity(paths.len());
+    for path in paths {
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let json: Value = serde_json::from_str(&text).map_err(|e| format!("{name}: {e}"))?;
+        lists.push((name, json));
+    }
+    let keys: Vec<(String, String)> = lists.iter().map(|(name, json)| (name.clone(), json["input"].to_string())).collect();
+    let halves = distinct(&keys);
+    let chosen = lists.into_iter().zip(halves).filter(|(_, half)| half.is_some_and(|h| options.split.is_none_or(|s| h == s)));
+    for ((name, json), _) in chosen {
         let problem = json["input"]["problem_type"].as_str().unwrap_or_default();
         let (run, compared) = match (problem, sheets) {
             ("rectangleguillotine", true) => run_sheets(&name, &json, options)?,
@@ -60,6 +70,34 @@ pub fn run(dir: &Path, sheets: bool, options: &Options) -> Result<Vec<Run>, Stri
         print_workshop(&workshop, &options.workshop);
     }
     Ok(runs)
+}
+
+/// For each cut list (its file's name, `<model>-<n>`, and its input), in the names' order: the
+/// half of the corpus it is in, or `None` for a copy of one before it. Models sharing a cut list,
+/// one through another, are one project, whole in one half: the parity of the smallest of its
+/// models' hashes. A harvest moves a project only when a model joins it, not when others come.
+fn distinct(lists: &[(String, String)]) -> Vec<Option<usize>> {
+    fn model(name: &str) -> &str {
+        name.split('-').next().unwrap_or(name)
+    }
+    fn root<'a>(parents: &BTreeMap<&'a str, &'a str>, mut m: &'a str) -> &'a str {
+        while parents[m] != m {
+            m = parents[m];
+        }
+        m
+    }
+    let mut parents: BTreeMap<&str, &str> = lists.iter().map(|(name, _)| (model(name), model(name))).collect();
+    // Each input's first list.
+    let mut firsts: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut copies = Vec::with_capacity(lists.len());
+    for (name, input) in lists {
+        let first = *firsts.entry(input).or_insert(name);
+        copies.push(first != name);
+        let (a, b) = (root(&parents, model(first)), root(&parents, model(name)));
+        parents.insert(a.max(b), a.min(b));
+    }
+    let half = |name: &str| u32::from_str_radix(root(&parents, model(name)), 16).unwrap_or(0) as usize % 2;
+    lists.iter().zip(copies).map(|((name, _), copy)| (!copy).then(|| half(name))).collect()
 }
 
 /// What a plan means in the workshop: its saw cuts (the trim's apart), their length, and its
@@ -307,4 +345,26 @@ fn placeable<T>(items: Vec<T>, fits: impl Fn(&T) -> bool, copies: impl Fn(&T) ->
 fn unplaced(name: &str, json: &Value, out: u64) -> Result<(), String> {
     let ocl = json["ocl"]["unplaced_items"].as_u64().unwrap_or(0);
     if (ocl > 0) == (out > 0) { Ok(()) } else { Err(format!("{name}: {out} pieces no stock holds, OCL left {ocl} unplaced")) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::distinct;
+
+    fn lists(lists: &[(&str, &str)]) -> Vec<(String, String)> {
+        lists.iter().map(|&(name, input)| (name.to_owned(), input.to_owned())).collect()
+    }
+
+    #[test]
+    fn copies_run_once_and_projects_stay_whole() {
+        // 01 and 03 share « a », 03 and 06 « c »: one project, in 01's half. 08 is another.
+        let corpus = [("01-1", "a"), ("03-1", "a"), ("03-2", "c"), ("06-1", "c"), ("06-2", "d"), ("08-1", "e")];
+        assert_eq!(distinct(&lists(&corpus)), [Some(1), None, Some(1), None, Some(1), Some(0)]);
+    }
+
+    #[test]
+    fn another_project_moves_none() {
+        assert_eq!(distinct(&lists(&[("03-1", "a"), ("08-1", "b")])), [Some(1), Some(0)]);
+        assert_eq!(distinct(&lists(&[("02-1", "z"), ("03-1", "a"), ("08-1", "b")])), [Some(0), Some(1), Some(0)]);
+    }
 }

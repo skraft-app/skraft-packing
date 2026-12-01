@@ -14,8 +14,8 @@
 //! search: `--sheet-budget`, `--sheet-stall`, `--sheet-stall-at-bound`, `--sheet-svc-passes`,
 //! `--sheet-svc-budget`, `--sheet-last-budget`, or any of `SheetSettings`' fields by
 //! `--sheet name=value`; `--split train|test` runs every other instance of each set, the even
-//! or the odd ones (`scripts/packing-tune.py` tunes the settings on the former, tests them
-//! on the latter).
+//! or the odd ones — of the real cut lists, half the projects (`scripts/packing-tune.py` tunes
+//! the settings on the former, tests them on the latter).
 //!
 //! Each plan is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
@@ -163,7 +163,8 @@ const SETS: &[Set] = &[
 struct Options {
     first: usize,
     /// Every other instance of each set: the even ones (0, to tune settings on) or the odd
-    /// ones (1, to test them on); `None`: all.
+    /// ones (1, to test them on), of the real cut lists half the projects (`ocl::distinct`);
+    /// `None`: all.
     split: Option<usize>,
     linear: LinearSettings,
     sheet: SheetSettings,
