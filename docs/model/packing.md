@@ -169,7 +169,9 @@ which is how the grain is respected.
   4. **The last sheets dealt again** (`sheet/last.rs`), with one format: the `m` least filled
      sheets' pieces (m from 2 to 6, when their area fits) dealt to `m − 1` sheets by a
      depth-first search, largest first, each sheet laid out by the greedy as in the ruin and
-     recreate; pieces of a kind go to sheets in order, and empty sheets are alike. Again while
+     recreate; pieces of a kind go to sheets in order, and empty sheets are alike. When the
+     least filled sheets fail, 50 groups are drawn at random: the least filled sheet and 2 to
+     5 others, drawn by their waste, each group searched within 20 000 pieces laid. Again while
      a sheet comes free, within `last_budget` (2 million pieces laid). **Why**: the ruin and
      recreate deals pieces at random; a plan one sheet above the best often only needs its
      emptiest sheets dealt the right way. Its limit is which sheets it deals, not how a sheet

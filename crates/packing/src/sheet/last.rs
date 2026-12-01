@@ -1,6 +1,7 @@
 //! The last sheets emptied by a complete search: the `m` least filled sheets' pieces dealt to
 //! `m - 1` sheets, every way the search can reach within its budget, each sheet laid out by the
-//! greedy (`lay_out`); again while a sheet comes free (docs/model/packing.md#sheets).
+//! greedy (`lay_out`), then groups drawn by their waste; again while a sheet comes free
+//! (docs/model/packing.md#sheets).
 //!
 //! The ruin and recreate gathers the waste on one sheet but deals pieces at random; a plan one
 //! sheet above the best often only needs its few emptiest sheets dealt again in the right way.
@@ -8,6 +9,12 @@
 
 use super::{Cut, Sheet, SheetInstance, SheetPlan, lay_out};
 use crate::Cost;
+use crate::rng::Rng;
+
+/// The groups drawn at random once the least filled sheets fail, each with so many pieces laid
+/// at most.
+const DRAWS: u32 = 50;
+const DRAW_BUDGET: u64 = 20_000;
 
 /// The most sheets dealt again at once (6 rather than 4: three more 3NHO instances at their best
 /// known value, one more UO).
@@ -20,48 +27,88 @@ pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, budget
     let area = |item: usize| instance.items[item].length as i128 * instance.items[item].width as i128;
     let room = instance.inner(0).l as i128 * instance.inner(0).w as i128;
     let mut spent = 0u64;
+    let mut rng = Rng(0x1a57_5eed);
     'freed: while spent < budget && instance.cost(&plan) > bound {
-        let filled = |sheet: &Sheet| sheet.placements().iter().map(|p| area(p.item)).sum::<i128>();
+        let filled: Vec<i128> = plan.sheets.iter().map(|sheet| sheet.placements().iter().map(|p| area(p.item)).sum()).collect();
         let mut order: Vec<usize> = (0..plan.sheets.len()).collect();
-        order.sort_by_key(|&s| filled(&plan.sheets[s]));
+        order.sort_by_key(|&s| filled[s]);
+        // The least filled sheets first.
         for m in 2..=MOST.min(plan.sheets.len()) {
-            let chosen = &order[..m];
-            let mut items: Vec<usize> = chosen.iter().flat_map(|&s| plan.sheets[s].placements().into_iter().map(|p| p.item)).collect();
-            if items.iter().map(|&i| area(i)).sum::<i128>() > (m as i128 - 1) * room {
-                continue;
-            }
-            // The largest first; pieces of a kind side by side, for the search's symmetry.
-            items.sort_by_key(|&i| {
-                let it = &instance.items[i];
-                (std::cmp::Reverse(area(i)), it.length, it.width, it.rotate, i)
-            });
-            let mut search = Search {
-                instance,
-                items: &items,
-                sheets: vec![Vec::new(); m - 1],
-                cuts: vec![None; m - 1],
-                area: vec![0; m - 1],
-                room,
-                spent: &mut spent,
-                budget,
-            };
-            if search.deal(0, 0) {
-                let cuts: Vec<Cut> = search.cuts.into_iter().flatten().collect();
-                let mut drop = chosen.to_vec();
-                drop.sort_unstable_by(|a, b| b.cmp(a));
-                for s in drop {
-                    plan.sheets.remove(s);
-                }
-                plan.sheets.extend(cuts.into_iter().map(|cut| Sheet { stock: 0, cut }));
+            if deal(instance, &mut plan, &order[..m], room, &mut spent, budget) {
                 continue 'freed;
             }
             if spent >= budget {
-                break;
+                break 'freed;
+            }
+        }
+        // Then groups drawn at random: the least filled sheet, and others drawn by their waste.
+        let draws = if plan.sheets.len() > 2 { DRAWS } else { 0 };
+        for _ in 0..draws {
+            if spent >= budget {
+                break 'freed;
+            }
+            let m = rng.range(3, MOST.min(plan.sheets.len()) as i64) as usize;
+            let mut chosen = vec![order[0]];
+            let mut waste: Vec<f64> = (0..plan.sheets.len()).map(|s| (room - filled[s]) as f64 + 1.0).collect();
+            waste[order[0]] = 0.0;
+            while chosen.len() < m {
+                let total: f64 = waste.iter().sum();
+                if total <= 0.0 {
+                    break;
+                }
+                let mut pick = rng.unit() * total;
+                let s = (0..waste.len()).find(|&s| {
+                    pick -= waste[s];
+                    pick <= 0.0 && waste[s] > 0.0
+                });
+                let Some(s) = s.or_else(|| (0..waste.len()).rev().find(|&s| waste[s] > 0.0)) else { break };
+                chosen.push(s);
+                waste[s] = 0.0;
+            }
+            let cap = (spent + DRAW_BUDGET).min(budget);
+            if deal(instance, &mut plan, &chosen, room, &mut spent, cap) {
+                continue 'freed;
             }
         }
         break;
     }
     plan
+}
+
+/// Deals the pieces of the sheets `chosen` to one sheet fewer, within `budget`; whether it did.
+fn deal(instance: &SheetInstance, plan: &mut SheetPlan, chosen: &[usize], room: i128, spent: &mut u64, budget: u64) -> bool {
+    let area = |item: usize| instance.items[item].length as i128 * instance.items[item].width as i128;
+    let m = chosen.len();
+    let mut items: Vec<usize> = chosen.iter().flat_map(|&s| plan.sheets[s].placements().into_iter().map(|p| p.item)).collect();
+    if items.iter().map(|&i| area(i)).sum::<i128>() > (m as i128 - 1) * room {
+        return false;
+    }
+    // The largest first; pieces of a kind side by side, for the search's symmetry.
+    items.sort_by_key(|&i| {
+        let it = &instance.items[i];
+        (std::cmp::Reverse(area(i)), it.length, it.width, it.rotate, i)
+    });
+    let mut search = Search {
+        instance,
+        items: &items,
+        sheets: vec![Vec::new(); m - 1],
+        cuts: vec![None; m - 1],
+        area: vec![0; m - 1],
+        room,
+        spent,
+        budget,
+    };
+    if !search.deal(0, 0) {
+        return false;
+    }
+    let cuts: Vec<Cut> = search.cuts.into_iter().flatten().collect();
+    let mut drop = chosen.to_vec();
+    drop.sort_unstable_by(|a, b| b.cmp(a));
+    for s in drop {
+        plan.sheets.remove(s);
+    }
+    plan.sheets.extend(cuts.into_iter().map(|cut| Sheet { stock: 0, cut }));
+    true
 }
 
 struct Search<'a> {
