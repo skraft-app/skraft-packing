@@ -172,8 +172,9 @@ which is how the grain is respected.
      recreate; pieces of a kind go to sheets in order, and empty sheets are alike. Again while
      a sheet comes free, within `last_budget` (2 million pieces laid). **Why**: the ruin and
      recreate deals pieces at random; a plan one sheet above the best often only needs its
-     emptiest sheets dealt the right way. Its limit is the greedy: a budget ten times larger,
-     or shuffled orders in the layouts, freed nothing more.
+     emptiest sheets dealt the right way. Its limit is which sheets it deals, not how a sheet
+     is laid out: a budget ten times larger, shuffled orders in the layouts, or an exact
+     search for the sheets the greedy fails, freed next to nothing more.
 - **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
   (5 million; the last sheets' search has its own budget), and attempts in a row without progress (10 000). Progress means a cheaper plan,
   or the least filled sheet emptier; an attempt accepted on a tie does not count. With no clock
