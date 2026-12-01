@@ -653,6 +653,8 @@ pub(crate) fn downsize(instance: &SheetInstance, plan: &mut SheetPlan, spent: &m
 #[derive(Clone, Copy)]
 struct Slot {
     node: usize,
+    /// The node's, at hand for the searches through the slots.
+    rect: Rect,
     series: Option<(bool, u32)>,
 }
 
@@ -749,8 +751,10 @@ pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice,
     let mut tree = Tree { nodes: Vec::with_capacity(4 * sequence.len() + 1) };
     // Each sheet's root and stock.
     let mut roots: Vec<(usize, usize)> = Vec::new();
-    // Each sheet's free nodes.
+    // Each sheet's free nodes, and their greatest length and width: a piece larger either way
+    // goes on none of them, and full sheets are passed over at once.
     let mut free: Vec<Vec<Slot>> = Vec::new();
+    let mut most: Vec<(Length, Length)> = Vec::new();
     // The layout `split` prefers for an `l × w` piece in a slot, else the other way, if either
     // keeps within the stages.
     let lay = |slot: Slot, rect: &Rect, l: Length, w: Length| -> Option<Layout> {
@@ -769,8 +773,12 @@ pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice,
         // The best (score, sheet, free slot's place, turned, layout) over the sheets opened.
         let mut best: Option<Candidate> = None;
         for (s, slots) in free.iter().enumerate() {
+            let within = |(l, w): (Length, Length)| l <= most[s].0 && w <= most[s].1;
+            if !spec.orientations().any(|turned| within(spec.size(turned))) {
+                continue;
+            }
             for (f, &slot) in slots.iter().enumerate() {
-                let rect = &tree.nodes[slot.node].rect;
+                let rect = &slot.rect;
                 for turned in spec.orientations() {
                     let (l, w) = spec.size(turned);
                     if l <= rect.l && w <= rect.w {
@@ -791,7 +799,7 @@ pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice,
                 let (stock, rect, turned, layout) =
                     open.order.iter().copied().filter(|&t| left[t].is_none_or(|n| n > 0)).find_map(|t| {
                         let rect = instance.inner(t);
-                        let root = Slot { node: usize::MAX, series: None };
+                        let root = Slot { node: usize::MAX, rect, series: None };
                         spec.orientations()
                             .filter(|&turned| instance.fits(t, spec.size(turned)))
                             .filter_map(|turned| {
@@ -804,9 +812,10 @@ pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice,
                 if let Some(n) = &mut left[stock] {
                     *n -= 1;
                 }
-                let root = Slot { node: tree.add(rect), series: None };
+                let root = Slot { node: tree.add(rect), rect, series: None };
                 roots.push((root.node, stock));
                 free.push(vec![root]);
+                most.push((rect.l, rect.w));
                 (free.len() - 1, 0, turned, layout)
             }
         };
@@ -819,14 +828,15 @@ pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice,
         let (piece, second_rest) = tree.divide(strip, !first_way, if first_way { w } else { l }, kerf);
         tree.nodes[piece].content = Building::Piece { item, turned };
         if let (Some(rest), Some(stage)) = (first_rest, layout.first) {
-            free[s].push(Slot { node: rest, series: Some((first_way, stage)) });
+            free[s].push(Slot { node: rest, rect: tree.nodes[rest].rect, series: Some((first_way, stage)) });
         }
         // Past the last stage, a recut's rest is waste.
         if let (Some(rest), Some(stage)) = (second_rest, layout.second)
             && stage <= instance.last_stage()
         {
-            free[s].push(Slot { node: rest, series: Some((!first_way, stage)) });
+            free[s].push(Slot { node: rest, rect: tree.nodes[rest].rect, series: Some((!first_way, stage)) });
         }
+        most[s] = free[s].iter().fold((0, 0), |(l, w), slot| (l.max(slot.rect.l), w.max(slot.rect.w)));
     }
     Some(SheetPlan { sheets: roots.iter().map(|&(root, stock)| Sheet { stock, cut: tree.cut(root) }).collect() })
 }

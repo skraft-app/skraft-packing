@@ -134,7 +134,9 @@ which is how the grain is respected.
 - **The greedy** (`greedy`) is Jylänki's « guillotine » heuristic with a global best fit. The
   pieces are placed one by one, largest first by an `Order`. Each goes into the free rectangle,
   on any open sheet, that a `Choice` prefers (least area left, or the shorter or longer leftover
-  side), and a new sheet is opened when none has room, from the stock `Opening` allows. The rest of that rectangle is cut in two
+  side), and a new sheet is opened when none has room, from the stock `Opening` allows.
+  A sheet none of whose free rectangles is long or wide enough for the piece is passed over
+  at once (**why**: with many sheets, most are full). The rest of that rectangle is cut in two
   as a `Split` chooses, the kerf taken. Each free rectangle is cut across its whole length or
   width, so the plan is a guillotine one by construction. The greedy builds the tree as it goes:
   a free rectangle is a leaf, and laying a piece in it splits it twice, first the strip holding
