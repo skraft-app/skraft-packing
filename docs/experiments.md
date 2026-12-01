@@ -23,10 +23,10 @@ What is left to do, with where it stands; an entry below says how it came to sta
   « Imbriqué » also needs the parts' outlines from Skraft. The largest open work.
 - **Dense sheets**: the search over strips (`sheet/strips.rs`) takes one sheet fewer where it
   can; one real cut list of 210 still takes one too many (92 % full in OpenCutList's plan). At as
-  many sheets, the offcuts are as before: on a sheet 85 % full, OpenCutList gets both fewer cuts
-  and a larger offcut (93 cuts, 0.272 m² against our 101, 0.240). The search has not been tried
-  for a sheet's layout in the polish, nor with several formats. Its time (1.5 times the whole
-  run's) could come down.
+  many sheets, the waste is gathered on the last one, but the largest offcut is still smaller
+  than OpenCutList's on 55 of 210 real lists (larger on 24, seed 1). The search has not been
+  tried for one sheet's layout in the polish, nor with several formats. Its time could come
+  down.
 - **Bars**: 4 of Falkenauer T's 80 stay one bar above, the triplets' search out of budget; bars
   to fill exactly other than by threes have no such search. The settings' race found nothing
   better, before the corpus grew from 2 real bar cut lists to 51, all at OpenCutList's cost.
@@ -299,3 +299,25 @@ Time, whole runs, two at once on a lightly loaded machine: training 676 → 974 
 On training (seed 1, without the sets of several formats, time for the whole run): last, 20 M
 0.00593, none worse, ×1.5; last, 5 M 0.00710, ×1.2; before the ruin and recreate, 20 M 0.00595
 and 5 M 0.00712, each with one 3NHR instance worse. The first was kept before the test half ran.
+
+## 2026-12-01 — Sheets: the waste gathered on the last sheet — kept
+
+(e8b68af) On training (seed 1), 18.0 of the 19.4 m² of largest offcut lost to OpenCutList's plans were on
+plans of two sheets or more: which pieces go together, more than how a sheet is laid out. The
+search over strips, on as many sheets, with the last one's strips limited to an ever smaller
+area, run after the polish; its last plan polished and kept if its offcuts are worth more.
+Real cut lists only: the literature keeps no offcut, and its 1073 training instances have the
+same results (both seeds). Against OpenCutList, training, seed 1 / 2:
+
+| children | largest offcuts, sum | saw cuts | time |
+|---|---|---|---|
+| 0 | −4.4 / −4.5 % | +1.3 / +1.1 % | 1 |
+| 2 M | −1.4 / −1.3 % | +0.3 / +0.1 % | 1.3 |
+| 5 M | −1.2 / −1.0 % | −0.1 / 0.0 % | 1.8-1.9 |
+
+0.5 M (seed 1): −1.8 %, 0.0 %; 10 M (seed 1): −1.1 %, −0.4 %, 2.6 times the time, out. 2 M kept,
+before the test half ran: about 90 % of the offcuts' gain of 5 M, the search over strips having
+already cost about 1.4 times on these lists. With 2 M, the largest offcut is larger than before
+on 30 / 29 lists of 135, smaller on none. Test: −0.9 / −0.9 → +1.4 / +1.1 %, cuts +1.7 / +1.7 →
+−0.5 / −0.5 %, 16 / 16 lists of 75 larger, none smaller; time 1.3-1.4 times. The same costs on
+every list, both halves. The search now also takes a plan whose last piece uses up its budget.
