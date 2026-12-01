@@ -29,13 +29,22 @@ pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan) {
         let mut candidates = vec![sheet.cut.clone()];
         candidates.extend(layouts(instance, sheet.stock, &items));
         for along_x in [true, false] {
-            candidates.extend(squeezed(instance, sheet.stock, &items, along_x));
+            candidates.extend(squeezed(instance, sheet.stock, &items, along_x, &|on, items, first| {
+                if first { first_layout(on, 0, items).into_iter().collect() } else { layouts(on, 0, items) }
+            }));
+            candidates.extend(squeezed(instance, sheet.stock, &items, along_x, &|on, items, _| super::svc::shelves(on, 0, items)));
         }
         candidates.extend(super::svc::lay_out(instance, sheet.stock, &items));
         candidates.extend(super::svc::shelves(instance, sheet.stock, &items));
         // The most offcut value, give or take the tolerance, then the fewest cuts.
         let scored: Vec<(i128, usize, Cut)> = candidates.into_iter().map(|cut| (value(&cut), cut.cuts().len(), cut)).collect();
         let top = scored.iter().map(|c| c.0).max().unwrap_or(0) as f64;
+        if std::env::var_os("POLISH_PROBE").is_some() {
+            let mut v: Vec<(f64, usize)> = scored.iter().map(|c| (c.0 as f64 / top, c.1)).collect();
+            v.sort_by(|a, b| b.0.total_cmp(&a.0));
+            v.dedup();
+            eprintln!("candidates {} : {:?}", scored.len(), &v[..v.len().min(25)]);
+        }
         let chosen = scored
             .into_iter()
             .filter(|c| c.0 as f64 >= top * (1.0 - TOLERANCE))
@@ -56,14 +65,14 @@ fn layouts(instance: &SheetInstance, t: usize, items: &[usize]) -> Vec<Cut> {
     found
 }
 
-/// Whether the greedy lays `items` out on one sheet of stock `t` some way.
-fn fits(instance: &SheetInstance, t: usize, items: &[usize]) -> bool {
-    let mut any = false;
-    each_layout(instance, t, items, &mut |_| {
-        any = true;
+/// The greedy's first layout of `items` on one sheet of stock `t`, if any.
+fn first_layout(instance: &SheetInstance, t: usize, items: &[usize]) -> Option<Cut> {
+    let mut first = None;
+    each_layout(instance, t, items, &mut |cut| {
+        first = Some(cut);
         false
     });
-    any
+    first
 }
 
 /// Calls `found` on each layout of `items` on one sheet of stock `t`, while it asks for more.
@@ -85,10 +94,16 @@ fn each_layout(instance: &SheetInstance, t: usize, items: &[usize], found: &mut 
     }
 }
 
-/// The layouts of `items` in the shortest band of a sheet of stock `t` along `x` (or `y`) the
-/// greedy fits them in, by bisection, each followed by the rest of the sheet as one offcut: a
-/// first cut across the sheet, where the first stage may run that way.
-fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool) -> Vec<Cut> {
+/// A way to lay pieces out on one sheet of an instance's only stock, its first layout alone
+/// when asked (`true`).
+type Lay = dyn Fn(&SheetInstance, &[usize], bool) -> Vec<Cut>;
+
+/// The layouts of `items` in the shortest band of a sheet of stock `t` along `x` (or `y`) that
+/// `lay` (the greedy's, the shelves'; `true`: its first layout is enough) fits them in, by
+/// bisection, each followed by the rest of
+/// the sheet as one offcut: a first cut across the sheet, where the first stage may run that
+/// way.
+fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool, lay: &Lay) -> Vec<Cut> {
     if instance.first_cuts == if along_x { FirstCuts::AcrossWidth } else { FirstCuts::AcrossLength } {
         return Vec::new();
     }
@@ -107,19 +122,20 @@ fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool) 
     };
     let area: i128 = items.iter().map(|&i| instance.items[i].length as i128 * instance.items[i].width as i128).sum();
     let (mut lo, mut hi) = (((area / across.max(1) as i128) as Length).max(1), full);
-    if !fits(&narrow(hi), 0, items) {
+    let fits = |size: Length| !lay(&narrow(size), items, true).is_empty();
+    if !fits(hi) {
         return Vec::new();
     }
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        if fits(&narrow(mid), 0, items) { hi = mid } else { lo = mid + 1 }
+        if fits(mid) { hi = mid } else { lo = mid + 1 }
     }
     let rest = full - hi - instance.kerf;
     // A band leaving less than a cut is no band: the full sheet's layouts are tried already.
     if rest <= 0 {
         return Vec::new();
     }
-    layouts(&narrow(hi), 0, items)
+    lay(&narrow(hi), items, false)
         .into_iter()
         .map(|cut| {
             let offcut = if along_x {

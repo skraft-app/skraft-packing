@@ -582,7 +582,7 @@ pub(super) fn lay_out(instance: &SheetInstance, t: usize, items: &[usize]) -> Op
 /// sheet as deep as their deepest piece, each cut into stacks, a stack piling pieces no wider —
 /// as wide first — so that they share its cuts (docs/model/packing.md#sheets). Of both ways the
 /// first cuts may run and two orders, the layout with the fewest cuts.
-pub(super) fn shelves(instance: &SheetInstance, t: usize, items: &[usize]) -> Option<Cut> {
+pub(super) fn shelves(instance: &SheetInstance, t: usize, items: &[usize]) -> Vec<Cut> {
     // A kind per item of the sheet: its pieces are interchangeable.
     let mut ids: Vec<usize> = items.to_vec();
     ids.sort_unstable();
@@ -602,26 +602,26 @@ pub(super) fn shelves(instance: &SheetInstance, t: usize, items: &[usize]) -> Op
         FirstCuts::Any => &[true, false],
     };
     let piles = instance.stages.is_none_or(|n| n >= 3);
-    let mut best: Option<(usize, Cut)> = None;
+    let mut found: Vec<Cut> = Vec::new();
     for &along_y in ways {
         let (length, depth) = if along_y { (inner.l, inner.w) } else { (inner.w, inner.l) };
-        for variant in 0..8 {
-            let (by_area, standing, deep) = (variant & 1 == 1, variant & 2 == 2, variant & 4 == 4);
+        for variant in 0..16 {
+            let (by_area, standing, deep, tight) = (variant & 1 == 1, variant & 2 == 2, variant & 4 == 4, variant & 8 == 8);
             if deep && !piles {
                 continue;
             }
-            let Some(layout) = shelve(&kinds, &pieces, along_y, length, depth, instance.kerf, piles, Shelving { by_area, standing, deep })
+            let Some(layout) =
+                shelve(&kinds, &pieces, along_y, length, depth, instance.kerf, piles, Shelving { by_area, standing, deep, tight })
             else {
                 continue;
             };
             let cut = build(&kinds, instance.kerf, &layout, (inner.x, inner.y), (inner.l, inner.w), &mut |k| ids[k]);
-            let cuts = cut.cuts().len();
-            if best.as_ref().is_none_or(|b| cuts < b.0) {
-                best = Some((cuts, cut));
+            if !found.contains(&cut) {
+                found.push(cut);
             }
         }
     }
-    best.map(|(_, cut)| cut)
+    found
 }
 
 /// How a shelving lays its pieces: the largest first rather than the deepest, standing as deep
@@ -631,6 +631,8 @@ struct Shelving {
     by_area: bool,
     standing: bool,
     deep: bool,
+    /// Each piece where it leaves the least, rather than in the first place it fits.
+    tight: bool,
 }
 
 /// The shelves of `pieces` (their kinds), the strips along `length` one past the other within
@@ -646,7 +648,7 @@ fn shelve(
     depth: Length,
     kerf: Length,
     piles: bool,
-    Shelving { by_area, standing, deep }: Shelving,
+    Shelving { by_area, standing, deep, tight }: Shelving,
 ) -> Option<Layout> {
     // Each piece lying as shallow as it may (or standing as deep), as long as it fits.
     let mut laid: Vec<(usize, bool, Length, Length)> = Vec::with_capacity(pieces.len());
@@ -674,14 +676,19 @@ fn shelve(
                 .enumerate()
                 .flat_map(|(s, (strip, _, used))| {
                     strip.stacks.iter().enumerate().filter_map(move |(i, stack)| {
-                        (a <= stack.width && used[i] + kerf + c <= strip.depth).then_some((stack.width - a, s, i))
+                        (a <= stack.width && used[i] + kerf + c <= strip.depth).then_some((
+                            stack.width - a,
+                            if tight { strip.depth - used[i] - kerf - c } else { 0 },
+                            s,
+                            i,
+                        ))
                     })
                 })
                 .min()
         } else {
             None
         };
-        if let Some((_, s, i)) = pile {
+        if let Some((_, _, s, i)) = pile {
             let (strip, _, used) = &mut strips[s];
             let stack = &mut strip.stacks[i];
             match stack.piles.last_mut() {
@@ -691,9 +698,13 @@ fn shelve(
             used[i] += kerf + c;
             continue;
         }
-        // A new stack in the first strip with the length and the depth for it.
+        // A new stack in the first strip with the length and the depth for it (`tight`: the
+        // strip it leaves the least depth over, then the least length).
         let stack = Stack { width: a, piles: vec![Pile { kind: k, turned, count: 1 }], under: None, beside: Vec::new() };
-        if let Some((strip, taken, used)) = strips.iter_mut().find(|(strip, taken, _)| c <= strip.depth && taken + kerf + a <= length) {
+        let fitting = strips.iter_mut().filter(|(strip, taken, _)| c <= strip.depth && *taken + kerf + a <= length);
+        let chosen =
+            if tight { fitting.min_by_key(|(strip, taken, _)| (strip.depth - c, length - *taken)) } else { fitting.into_iter().next() };
+        if let Some((strip, taken, used)) = chosen {
             strip.stacks.push(stack);
             *taken += kerf + a;
             used.push(c);
@@ -891,10 +902,56 @@ mod tests {
             keep: None,
             items: vec![SheetItem { length: 477, width: 378, copies: 10, rotate: true }],
         };
-        let cut = shelves(&instance, 0, &[0; 10]).expect("they fit");
+        let cut = shelves(&instance, 0, &[0; 10]).into_iter().min_by_key(|c| c.cuts().len()).expect("they fit");
         assert_eq!(check(&instance, &SheetPlan { sheets: vec![Sheet { stock: 0, cut: cut.clone() }] }), Ok(()));
         let cuts = cut.cuts();
         let by_stage = |n: u32| cuts.iter().filter(|c| c.stage == n).count();
         assert_eq!((by_stage(1), by_stage(2), by_stage(3)), (1, 5, 5));
+    }
+}
+
+#[cfg(test)]
+mod probe_dense {
+    use super::*;
+    use crate::sheet::{SheetItem, SheetStock};
+
+    #[test]
+    fn probe_dense_sheet() {
+        let kinds = [
+            (1500, 1500, 20),
+            (2000, 1200, 20),
+            (2644, 1200, 2),
+            (2682, 1200, 2),
+            (2743, 1200, 2),
+            (2808, 1200, 2),
+            (2871, 1200, 14),
+            (2936, 1200, 2),
+            (3009, 1200, 2),
+            (3098, 1200, 2),
+            (3198, 1200, 2),
+            (3860, 1500, 10),
+        ];
+        let instance = SheetInstance {
+            stock: vec![SheetStock::format(25000, 12500)],
+            kerf: 50,
+            trim: 150,
+            stages: Some(3),
+            first_cuts: FirstCuts::Any,
+            keep: Some((0, 0)),
+            items: kinds.iter().map(|&(length, width, copies)| SheetItem { length, width, copies, rotate: true }).collect(),
+        };
+        let items: Vec<usize> = (0..kinds.len()).flat_map(|i| std::iter::repeat_n(i, kinds[i].2 as usize)).collect();
+        let area: i64 = kinds.iter().map(|k| k.0 * k.1 * k.2 as i64).sum();
+        eprintln!("fill {:.3}", area as f64 / (24700.0 * 12200.0));
+        eprintln!("shelves: {:?}", shelves(&instance, 0, &items).iter().map(|c| c.cuts().len()).collect::<Vec<_>>());
+        eprintln!("patterns: {:?}", lay_out(&instance, 0, &items).map(|c| c.cuts().len()));
+        let plan = crate::sheet::solve(&instance).unwrap();
+        let cuts = plan.sheets[0].cut.cuts();
+        eprintln!(
+            "solve: sheets {} cuts {} by stage {:?}",
+            plan.sheets.len(),
+            cuts.len(),
+            (1..=4).map(|s| cuts.iter().filter(|c| c.stage == s).count()).collect::<Vec<_>>()
+        );
     }
 }
