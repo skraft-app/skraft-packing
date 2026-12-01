@@ -208,7 +208,7 @@ which is how the grain is respected.
   lower bound searches until one of these limits. **Why** fewer attempts at the bound: on the
   real cut lists, the search then only improves the offcuts, the polish does it better, and
   the attempts took most of the time (mean 221 → 73 ms, the same offcuts and cuts).
-- **Lower bound** on the sheets (`sheet/bound.rs`): the best of three classic bounds, all in
+- **Lower bound** on the sheets (`sheet/bound.rs`): the best of four classic bounds, all in
   integers, on the smallest sheet every stock fits in. Each is valid with the kerf, every size
   grown by it, the sheet's too. A piece that may turn counts in
   a class only if it belongs there either way.
@@ -221,6 +221,10 @@ which is how the grain is respected.
   - **Dual feasible functions** (Fekete and Schepers): the area bound on the sizes mapped by one
     function per direction (the identity, `u^(k)` for `k` up to 20, `U^(ε)` for each piece size
     up to half the sheet), the best pair. These functions keep every feasible layout feasible.
+  - **Incompatible pieces**: a set of pieces no two of which fit one sheet together, side by
+    side or one above the other however turned, gathered greedily the largest first; each
+    takes a sheet. It proves plans of few large pieces the others leave unproven (a real cut
+    list of six such pieces: the others said five), and with them the search stops at once.
 
 ### The checker
 

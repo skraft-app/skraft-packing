@@ -10,6 +10,9 @@
 //! - **Dual feasible functions** (Fekete and Schepers): each size mapped by a function that
 //!   keeps every sheet's layout feasible — the identity, `u^(k)`, `U^(ε)` —, one per direction;
 //!   the area bound on the mapped sizes.
+//! - **Incompatible pieces**: pieces no two of which fit one sheet together, side by side or
+//!   one above the other, however turned, each take a sheet; such a set gathered greedily, the
+//!   largest first. It proves the plans of a few large pieces the others leave unproven.
 //!
 //! All in integers: a bound must never be one too high.
 
@@ -53,6 +56,44 @@ pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
         .max(projection(&kinds, length, width, true))
         .max(l2(&kinds, length, width))
         .max(dual_feasible(&kinds, length, width))
+        .max(incompatible(&kinds, length, width))
+}
+
+#[cfg(test)]
+fn incompatible_count(instance: &SheetInstance) -> u64 {
+    let k = instance.kerf;
+    let kinds: Vec<Kind> = instance
+        .items
+        .iter()
+        .map(|item| Kind {
+            sizes: item.orientations().map(|t| item.size(t)).map(|(l, w)| (l + k, w + k)).collect(),
+            copies: u64::from(item.copies),
+        })
+        .collect();
+    incompatible(&kinds, instance.inner(0).l + k, instance.inner(0).w + k)
+}
+
+/// The pieces of a set no two of which share a sheet: the kinds the largest first, each taken
+/// when it shares a sheet with none of the set's — with all its copies when two of them cannot
+/// share one either, else one.
+fn incompatible(kinds: &[Kind], length: Length, width: Length) -> u64 {
+    let together = |a: &Kind, b: &Kind| {
+        a.sizes.iter().any(|&(la, wa)| {
+            b.sizes.iter().any(|&(lb, wb)| (la + lb <= length && wa.max(wb) <= width) || (wa + wb <= width && la.max(lb) <= length))
+        })
+    };
+    let area = |k: &Kind| k.sizes.iter().map(|&(l, w)| l as i128 * w as i128).max().unwrap_or(0);
+    let mut order: Vec<&Kind> = kinds.iter().collect();
+    order.sort_by_key(|k| std::cmp::Reverse(area(k)));
+    let mut set: Vec<&Kind> = Vec::new();
+    let mut count = 0;
+    for kind in order {
+        if set.iter().all(|other| !together(kind, other)) {
+            count += if together(kind, kind) { 1 } else { kind.copies };
+            set.push(kind);
+        }
+    }
+    count
 }
 
 /// The pieces that cannot be one above the other (across: one beside the other) as bars.
@@ -228,5 +269,15 @@ mod tests {
             let plan = super::super::best_greedy(&inst).unwrap();
             assert!(super::lower_bound(&inst) <= plan.sheets.len() as u64, "{inst:?}");
         }
+    }
+
+    #[test]
+    fn large_pieces_no_two_of_which_share_a_sheet() {
+        // Four 2344 × 1510 and two 2350 × 1026 pieces, turnable, on a 1820 × 3310 sheet, a kerf
+        // of 5: however turned, no two fit together, so six sheets (the area says four, the
+        // other bounds five).
+        let inst = instance(1820, 3310, 5, &[(2344, 1510, 4, true), (2350, 1026, 2, true)]);
+        assert_eq!(super::incompatible_count(&inst), 6);
+        assert_eq!(super::lower_bound(&inst), 6);
     }
 }
