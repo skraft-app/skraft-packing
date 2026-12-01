@@ -166,8 +166,16 @@ which is how the grain is respected.
      attempt is downsized. An attempt is kept when it costs no more and leaves its least filled
      sheet no fuller. The waste gathers on one sheet until that
      sheet is freed. The best plan is the cheapest, then the one keeping most.
+  4. **The last sheets dealt again** (`sheet/last.rs`), with one format: the `m` least filled
+     sheets' pieces (m from 2 to 6, when their area fits) dealt to `m − 1` sheets by a
+     depth-first search, largest first, each sheet laid out by the greedy as in the ruin and
+     recreate; pieces of a kind go to sheets in order, and empty sheets are alike. Again while
+     a sheet comes free, within `last_budget` (2 million pieces laid). **Why**: the ruin and
+     recreate deals pieces at random; a plan one sheet above the best often only needs its
+     emptiest sheets dealt the right way. Its limit is the greedy: a budget ten times larger,
+     or shuffled orders in the layouts, freed nothing more.
 - **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
-  (5 million), and attempts in a row without progress (10 000). Progress means a cheaper plan,
+  (5 million; the last sheets' search has its own budget), and attempts in a row without progress (10 000). Progress means a cheaper plan,
   or the least filled sheet emptier; an attempt accepted on a tie does not count. With no clock
   and a fixed seed, a run always gives the same plan. A plan already optimal but above the
   lower bound searches until one of these limits.

@@ -6,6 +6,7 @@
 //! (decision 0063): the placements follow from it.
 
 mod bound;
+mod last;
 mod ruin;
 mod svc;
 
@@ -768,18 +769,20 @@ pub struct SheetSettings {
     pub svc_passes: u32,
     /// Nodes its knapsacks may visit, all passes together.
     pub svc_budget: u64,
+    /// Pieces the search emptying the last sheets may lay, all its tries together.
+    pub last_budget: u64,
     pub seed: u64,
 }
 
 impl Default for SheetSettings {
     fn default() -> Self {
-        SheetSettings { budget: 5_000_000, stall: 10_000, svc_passes: 50, svc_budget: 20_000_000, seed: 0x5eed }
+        SheetSettings { budget: 5_000_000, stall: 10_000, svc_passes: 50, svc_budget: 20_000_000, last_budget: 2_000_000, seed: 0x5eed }
     }
 }
 
 /// The best plan of the solvers: the greedy over every order, choice and split; then, while
-/// above the cost bound, the value correction over sheets when the copies count, and ruin and
-/// recreate from the best so far.
+/// above the cost bound, the value correction over sheets when the copies count, ruin and
+/// recreate from the best so far, and a complete search emptying the last sheets.
 pub fn solve(instance: &SheetInstance) -> Result<SheetPlan, PackingError> {
     solve_with(instance, &SheetSettings::default())
 }
@@ -800,7 +803,8 @@ pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<
             return Ok(best);
         }
     }
-    Ok(ruin::ruin_and_recreate(instance, best, settings, bound))
+    let best = ruin::ruin_and_recreate(instance, best, settings, bound);
+    Ok(last::empty_sheets(instance, best, settings.last_budget, bound))
 }
 
 /// The least any plan costs: with one format alone, its cost times the fewest sheets; else the
@@ -964,7 +968,8 @@ mod tests {
     }
 
     /// Short searches, for the many random instances.
-    const QUICK: SheetSettings = SheetSettings { budget: 50_000, stall: 200, svc_passes: 5, svc_budget: 200_000, seed: 1 };
+    const QUICK: SheetSettings =
+        SheetSettings { budget: 50_000, stall: 200, svc_passes: 5, svc_budget: 200_000, last_budget: 20_000, seed: 1 };
 
     /// A plan of these trees, each a sheet of the first stock.
     fn plan(cuts: Vec<Cut>) -> SheetPlan {

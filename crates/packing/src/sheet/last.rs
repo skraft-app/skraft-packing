@@ -1,0 +1,142 @@
+//! The last sheets emptied by a complete search: the `m` least filled sheets' pieces dealt to
+//! `m - 1` sheets, every way the search can reach within its budget, each sheet laid out by the
+//! greedy (`lay_out`); again while a sheet comes free (docs/model/packing.md#sheets).
+//!
+//! The ruin and recreate gathers the waste on one sheet but deals pieces at random; a plan one
+//! sheet above the best often only needs its few emptiest sheets dealt again in the right way.
+//! One format only: with several, which sheet to free is a matter of costs.
+
+use super::{Cut, Sheet, SheetInstance, SheetPlan, lay_out};
+use crate::Cost;
+
+/// The most sheets dealt again at once (6 rather than 4: three more 3NHO instances at their best
+/// known value, one more UO).
+const MOST: usize = 6;
+
+pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, budget: u64, bound: Cost) -> SheetPlan {
+    if instance.stock.len() != 1 || budget == 0 {
+        return plan;
+    }
+    let area = |item: usize| instance.items[item].length as i128 * instance.items[item].width as i128;
+    let room = instance.inner(0).l as i128 * instance.inner(0).w as i128;
+    let mut spent = 0u64;
+    'freed: while spent < budget && instance.cost(&plan) > bound {
+        let filled = |sheet: &Sheet| sheet.placements().iter().map(|p| area(p.item)).sum::<i128>();
+        let mut order: Vec<usize> = (0..plan.sheets.len()).collect();
+        order.sort_by_key(|&s| filled(&plan.sheets[s]));
+        for m in 2..=MOST.min(plan.sheets.len()) {
+            let chosen = &order[..m];
+            let mut items: Vec<usize> = chosen.iter().flat_map(|&s| plan.sheets[s].placements().into_iter().map(|p| p.item)).collect();
+            if items.iter().map(|&i| area(i)).sum::<i128>() > (m as i128 - 1) * room {
+                continue;
+            }
+            // The largest first; pieces of a kind side by side, for the search's symmetry.
+            items.sort_by_key(|&i| {
+                let it = &instance.items[i];
+                (std::cmp::Reverse(area(i)), it.length, it.width, it.rotate, i)
+            });
+            let mut search = Search {
+                instance,
+                items: &items,
+                sheets: vec![Vec::new(); m - 1],
+                cuts: vec![None; m - 1],
+                area: vec![0; m - 1],
+                room,
+                spent: &mut spent,
+                budget,
+            };
+            if search.deal(0, 0) {
+                let cuts: Vec<Cut> = search.cuts.into_iter().flatten().collect();
+                let mut drop = chosen.to_vec();
+                drop.sort_unstable_by(|a, b| b.cmp(a));
+                for s in drop {
+                    plan.sheets.remove(s);
+                }
+                plan.sheets.extend(cuts.into_iter().map(|cut| Sheet { stock: 0, cut }));
+                continue 'freed;
+            }
+            if spent >= budget {
+                break;
+            }
+        }
+        break;
+    }
+    plan
+}
+
+struct Search<'a> {
+    instance: &'a SheetInstance,
+    /// The pieces to deal, the largest first.
+    items: &'a [usize],
+    sheets: Vec<Vec<usize>>,
+    cuts: Vec<Option<Cut>>,
+    area: Vec<i128>,
+    room: i128,
+    spent: &'a mut u64,
+    budget: u64,
+}
+
+impl Search<'_> {
+    /// Deals the pieces from the `i`-th on, the previous one having gone to sheet `last`.
+    fn deal(&mut self, i: usize, last: usize) -> bool {
+        let Some(&item) = self.items.get(i) else { return true };
+        let spec = &self.instance.items[item];
+        let area = spec.length as i128 * spec.width as i128;
+        // A piece like the previous one goes to the same sheet or a later one.
+        let same = i > 0 && {
+            let p = &self.instance.items[self.items[i - 1]];
+            (p.length, p.width, p.rotate) == (spec.length, spec.width, spec.rotate)
+        };
+        let first = if same { last } else { 0 };
+        for s in first..self.sheets.len() {
+            if *self.spent >= self.budget {
+                return false;
+            }
+            // Empty sheets are alike: only the first.
+            if self.sheets[s].is_empty() && s > 0 && self.sheets[s - 1].is_empty() {
+                break;
+            }
+            if self.area[s] + area > self.room {
+                continue;
+            }
+            let mut items = self.sheets[s].clone();
+            items.push(item);
+            let Some(cut) = lay_out(self.instance, &mut items, 0, self.spent) else { continue };
+            let (old_items, old_cut) = (std::mem::replace(&mut self.sheets[s], items), self.cuts[s].replace(cut));
+            self.area[s] += area;
+            if self.deal(i + 1, s) {
+                return true;
+            }
+            self.area[s] -= area;
+            self.sheets[s] = old_items;
+            self.cuts[s] = old_cut;
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sheet::{Choice, FirstCuts, Opening, SheetItem, SheetStock, Split, check, cost_bound, pack};
+
+    #[test]
+    fn the_last_sheets_are_dealt_again_until_one_is_left() {
+        // Four 5 × 5 pieces, each on a 10 × 10 sheet of its own: one sheet holds them all.
+        let instance = SheetInstance {
+            stock: vec![SheetStock::format(10, 10)],
+            kerf: 0,
+            trim: 0,
+            stages: None,
+            first_cuts: FirstCuts::Any,
+            keep: None,
+            items: vec![SheetItem { length: 5, width: 5, copies: 4, rotate: false }],
+        };
+        let one =
+            || pack(&instance, &[0], Choice::Area, Split::ShorterLeftover, &Opening::only(&instance, 0)).expect("a sheet").sheets.remove(0);
+        let plan = SheetPlan { sheets: (0..4).map(|_| one()).collect() };
+        let plan = empty_sheets(&instance, plan, 100_000, cost_bound(&instance));
+        assert_eq!(plan.sheets.len(), 1);
+        assert_eq!(check(&instance, &plan), Ok(()));
+    }
+}
