@@ -6,9 +6,10 @@ code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/s
 # Cutting plans
 
 How lengths are laid on bars and parts on sheets, and how far the plans are from the best
-known ones. The solvers are written for Skraft and measured against the literature.
+known ones. The solvers are written for [Skraft](https://github.com/skraft-app/skraft), their
+first user, and measured against the literature and real cut lists.
 Decision record: [Cutting plans: our own solver](../decisions/0062-cutting-plans-our-own-solver-measured-against-packingsolver.md).
-Nothing in the app calls them yet: so far there are the solvers, their checker and the bench.
+What was tried, kept or dropped, with its measures: [the experiments](../experiments.md).
 
 ## The crate
 

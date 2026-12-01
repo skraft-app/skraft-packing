@@ -1,0 +1,193 @@
+# Experiments
+
+Every idea tried on the solvers, kept or dropped, with what the bench measured and what was
+decided. Newest last. A kept idea names its commit; a dropped one its `attempt/…` branch (one
+commit, its message giving the measures) when its code was worth keeping. How to measure:
+[CLAUDE.md](../CLAUDE.md#experiments); the solvers as they are: [the design](model/packing.md).
+
+Measures: `excess` is the plans' cost or bins over the reference (the best known value, else our
+lower bound), in all or as a share; `=ref` the instances at the reference; on the real cut lists
+(`ocl-sheets`), the largest offcut and the saw cuts against OpenCutList's (PackingSolver's)
+plans. Times are means per instance and were often taken on a loaded machine: trust their order,
+not their digits.
+
+## 2026-11-30 — Baseline
+
+FFD/BFD on bars, Jylänki's guillotine greedy × 108 settings on sheets, no kerf
+(448c5a4, 9d5fa88).
+
+| set | n | ref | = ref | +1 | +2… | excess | mean ms |
+|---|---|---|---|---|---|---|---|
+| linear-falkenauer-u | 80 | bound | 6 | 25 | 49 | 1.30 % | 0.18 |
+| linear-falkenauer-t | 80 | bound | 0 | 0 | 80 | 14.21 % | 0.06 |
+| linear-scholl-1 | 720 | bound | 400 | 225 | 95 | 0.63 % | 0.06 |
+| linear-scholl-2 | 480 | bound | 236 | 125 | 119 | 3.85 % | 0.02 |
+| linear-scholl-3 | 10 | bound | 0 | 0 | 10 | 7.39 % | 0.02 |
+| linear-schwerin-1 | 100 | bound | 0 | 100 | 0 | 5.56 % | 0.01 |
+| linear-schwerin-2 | 100 | bound | 0 | 56 | 44 | 6.68 % | 0.01 |
+| linear-wascher | 17 | bound | 0 | 17 | 0 | 5.78 % | 0.01 |
+| linear-gschwind | 240 | best | 1 | 0 | 239 | 1.08 % | 7.50 |
+| sheet-uo | 500 | best | 357 | 137 | 6 | 2.06 % | 2.05 |
+| sheet-ur | 500 | best | 370 | 125 | 5 | 1.93 % | 3.69 |
+
+## 2026-11-30 — Bars: sequential value correction and exchanges — kept
+
+Belov and Scheithauer's SVC with a bounded knapsack, then exchanges emptying bars (c37c42e).
+Excess: falkenauer-u 1.30 → 0.01 %, falkenauer-t 14.21 → 1.26 %, scholl-1 0.63 → 0.27 %,
+scholl-2 3.85 → 0.16 %, scholl-3 7.39 → 1.44 %, schwerin-1 5.56 → 0.06 %, schwerin-2 6.68 →
+1.72 %, wascher 5.78 → 2.38 %, gschwind 1.08 → 0.15 %. Falkenauer T (triplets filling a bar
+exactly) stays one bar above on 78 of 80: the exchanges only fill a bar more or keep it as full.
+
+## 2026-11-30 — Sheets: ruin and recreate — kept
+
+Over the best greedy, a budget of 5 M pieces laid (0e6eb42). UO 357 → 436 at the best known,
+2.06 → 0.88 %; UR 370 → 455, 1.93 → 0.64 %; every miss +1.
+
+## 2026-11-30 — Sheets: lower bound — kept
+
+Martello-Vigo projections, L2(p, q), Fekete-Schepers dual feasible functions (3fea086). The
+bound reaches the best known on 390/500 (UO), 397/500 (UR); of the misses, 59/64 and 37/45 are
++1 over a proven optimum.
+
+## 2026-11-30 — Sheets: stop after attempts without progress — kept
+
+(b506550) With the 5 M budget binding first, a stall of 10 000 changes nothing (UO 436, UR
+454); 2 000 loses 10 instances per set for ~10 % time, 500 ~30 for ~60 %. Kept at 10 000.
+
+## 2026-11-30 — Sheets: anytime tree search — dropped
+
+An iterated beam over plans built piece by piece in the free rectangles (all fitting ones, both
+splits), guided by dead waste per area laid, pruned by the bound. Zero instance gained on 1000,
+time ×5-10; alone it never beat the greedy, even at 200 M children (Class_02 40_1: 895/900 area
+on one sheet, it finds 2). A real gain needs Fontan's structure (canonical stage-by-stage
+positions, dominance, his guide), not a generic beam. Branch `attempt/tree-search`.
+
+## 2026-11-30 — Workshop criteria (decision 0063) — kept
+
+Cut tree and one trim (0521174): UO 442, UR 460 at the best known (the free nodes' order
+changed the ties); ~5-25 % more CPU than placements. Stages 2/3/unlimited, first cuts, recut
+(9ac4998): 3NHO 416 / 84 +1, 1.16 %; 3NHR 423 / 77, 1.10 %. Stock at a cost (a810f14) and
+offcuts kept (74448e9): literature unchanged (one format, nothing kept).
+
+## 2026-11-30 — Several formats at a cost: Cintra's sets — measured
+
+(e594f39) 12 gcut instances each, 3 formats priced at their area, 2 stages: 0/12 at the best
+known, +13.7 % (2NHO), +12.5 % (2NHR) in cost. Unlimited stages still +10.8 %: not the stages.
+Cutting-stock instances (10-50 kinds, 590-2751 pieces, hundreds of sheets): the ruin and
+recreate re-lays one sheet at a time and its budget is gone before it moves.
+
+## 2026-11-30 — Sheets: sequential value correction by patterns — kept
+
+Strips → stacks → piles, a strip by best value per depth, the knapsack shared with the bars
+(8e47aca): Cintra 2NHO +13.7 → +3.8 %, 2NHR +12.5 → +3.5 %; 200 passes and 5× budget only
+reach +3.4 % for +45 % time. Strips chosen at once, a knapsack over the best strip per depth
+(19c4c95): 2NHO +1.33 %, 2NHR +1.08 %, same time.
+
+## 2026-11-30 — Mixed stacks — partly kept
+
+Three-stage homogeneous sets with copies added to the bench (00fe7d2: 3HAO Cintra 12, Imahori
+60; 3HVO Alvarez 20, others 30). A mixed stack per width (a knapsack across for every width):
+Alvarez 15 → 19/20 at best, but Imahori 186 → 295 sheets in excess, its budget starved (152 at
+5.2 s with 5×). Kept: a one-kind pile topped up with narrower pieces (f18b23d): 3h-cintra
+65 → 55, Imahori 186 → 170, Alvarez 5 → 3, others 2 → 1; time +10-20 %.
+
+## 2026-11-30 — Unlimited stages: refill the wastes — kept, small
+
+The same sets in unlimited stages (bf7563d): barely better than three stages. The chosen
+pattern's wastes refilled by strip layouts, two levels (66d1434): Imahori 167 → 165, Alvarez
+2 → 1. Refilling every candidate starved the budget (Imahori 171); turning the top-up off was
+worse (Cintra 68). On these sets unlimited ≈ three stages: the gap is in the pricing.
+
+## 2026-11-30 — Pricing: the power charging a sheet to its pieces — kept
+
+Diagnosis (gcut8d, +24 sheets): every pass ended with the largest kind in half-empty patterns
+by the dozen (84 sheets at 54 %): a power of 1-1.15 left the large pieces for the end. Power
+1.5: 3h-cintra 55 → 12 but Imahori 170 → 178; 2.0: 9 / 228; drawn 1-1.5: 24 / 119; 1-2:
+8 / 149; 1-3: 15 / 210. Kept: swept 1 → 2 over 10 passes, then the best plan's ± 0.15
+(e4f9793): 3h total 229 → 139 sheets in excess, Cintra 2N +0.85 / +0.86 %. Bars (afd0521):
+top 2 was worse (Gschwind 416 → 453), top 1.3 kept: Gschwind 416 → 346, Falkenauer T 78 → 76.
+
+## 2026-12-01 — The last sheets dealt again — kept
+
+The m least filled sheets (2-6) dealt to m − 1 by a depth-first search, each laid out by the
+greedy (165d12c): UO 442 → 448, UR 460 → 461, 3NHO 416 → 421, 3NHR 423 → 429. m ≤ 4: 447 /
+418; 10× budget and shuffled orders: nothing.
+
+## 2026-12-01 — Exact one-sheet check in the last sheets' search — dropped
+
+A complete search over guillotine normal patterns (kinds counted, memo per rectangle, stages,
+recut, kerf, turns; a pinwheel refused), called when the greedy fails a sheet: ≤ 12 pieces:
+UO 448 → 450, UR 461 → 460, 3NHO 421 → 420, time ×2-7 (21 s at most); ≤ 8 pieces: nothing, ×2.
+The greedy is not the limit, which sheets are dealt is (a5a3127). Branch
+`attempt/exact-sheet-check`.
+
+## 2026-12-01 — Groups drawn by their waste — kept, small
+
+Once the least filled fail, groups drawn at random by their waste (7129c5b): 200 draws UO
+448 → 449, Imahori 120 → 118, but the whole budget spent when nothing frees (36 s); 50 kept
+(Imahori 118). Re-dealing a few sheets is exhausted.
+
+## 2026-12-01 — Real cut lists from OpenCutList — kept
+
+Harvested through OpenCutList's own packing worker (246ad04, 8dd6289): 49 cut lists from 11
+of 18 client models (47 sheet, 2 bar; 1-176 pieces; one format each), kept out of the
+repository. 49/49 equal to OpenCutList in sheets, 43 proven by the bound; ≤ 75 ms against up to
+4 s. Equal in sheets, what tells plans apart is the offcuts and the cuts (ce6906d, a87e0d2):
+ours +10 % cuts, the largest offcut −18 %, smaller on 46 of 47.
+
+## 2026-12-01 — Largest offcut — kept
+
+The far trims joined to the offcuts touching them, as OpenCutList's (f496b17); every offcut
+kept by default for a workshop's list (4b248a5); each sheet polished: re-laid by the greedy's
+settings and squeezed into the shortest band the greedy fits, the rest one offcut (15a3f48).
+Largest offcut −18 → −1.7 % (smaller on 12, larger on 6), cuts +6.1 %. Tried: transposing for
+the polish (no effect: the split rules are symmetric); stopping at the bound with offcuts to
+keep (largest −4.0 %: the search matters).
+
+## 2026-12-01 — Fewer cuts — kept
+
+The polish also offers the value correction's strips and stacks and takes the fewest cuts
+within 3 % of the best offcut value (5bbe4aa): cuts +6.1 → +5.1 %. Cuts per stage, ours / OCL:
+229 / 158, 736 / 501, 454 / 676, recut 92 / 89 (cc22157): PackingSolver's sheets pile pieces.
+Shelves, strips of stacks piling pieces no wider, a strip deep enough for the pieces as wide
+(a4f0822): in the search's sheet check, cuts +3.8 % but time ×5; in the polish only (kept):
+cuts +3.7 %, largest offcut −1.1 %.
+
+## 2026-12-01 — Speed — kept
+
+At the bound with offcuts to keep, the search ran to the full stall: 9.3 of 10.4 s. A stall of
+300 there (0: offcuts −1.3 %; 300-3000: as full) and none for one sheet at the bound
+(811ebff): mean 221 → 73 ms, the same plans. Pieces no two of which share a sheet as a bound
+(6be297a): proves 6 large pieces where the others said 5; 62 ms; UO proven 390 → 396, 3NHO
+380 → 386.
+
+## 2026-12-01 — Unproven lists: lower stall, proof on one sheet — dropped
+
+A lower stall loses plans: of 862 runs, 61 needed ≥ 1000 attempts without progress before their
+last cheaper plan, 16 ≥ 3000, at most 8632: 10 000 stays. Proving "not on one sheet" by the exact
+search (10 pieces, bound 1, plan 2): unknown at 200 000 rectangles, impossible at 1 M in 5.7 s,
+against 0.3-0.8 s for the search. Branch `attempt/one-sheet-proof`.
+
+## 2026-12-01 — Dense sheets by shelves — dropped
+
+On a sheet 85 % full (80 pieces), the shelves lay it out in 89 cuts (OpenCutList 93) but keep
+0.76 of the search's offcut value; OpenCutList has both (93 cuts, largest offcut 0.272 against
+our 0.240 m²). Every shelf variant to the polish, a best-fit variant, shelves squeezed in a
+band: only 3 of 32 variants succeed, none with good offcuts; totals identical to the unit.
+Dense sheets need a search over strips. Branch `attempt/dense-shelves`.
+
+## 2026-12-01 — Automatic tuning of the sheets' settings — kept (the tool)
+
+Eleven constants made settings, the same defaults and plans (8d37890); the bench on half a set
+(add2173); successive halving over 24 configurations × 2 seeds (cd8a83a). No configuration
+beats the hand-tuned defaults: training 0.01129 against the best drawn's 0.01141, test 0.00879
+against 0.00890. The defaults had been eliminated in the first round by four instances' noise.
+
+## 2026-12-01 — Adaptive choice of moves (ALNS) — dropped
+
+Ropke and Pisinger's roulette over four ruins (random pieces, pieces sized alike, another
+sheet, the next least filled) and three recreates (largest, longest first, any order), scores
+33 / 9 / 3. Whole training half, two seeds: fixed 0.01129, uniform 0.01202, adaptive 0.01195,
++6-7 % time. On 36 instances per set, random ruins with every recreate looked better (0.00588
+against 0.00600); on the whole half 0.01148. The whole-sheet ruins hurt; varied recreates give
+slightly better offcuts and cuts but lose sheets. Branch `attempt/alns`.

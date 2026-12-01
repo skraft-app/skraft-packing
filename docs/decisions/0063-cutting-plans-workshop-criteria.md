@@ -86,6 +86,6 @@ no trim, unlimited stages):
 - The bench keeps the literature's measure; workshop instances (OpenCutList cut lists) will be
   needed to judge the rest.
 - The prices and standard formats are the material's
-  ([0064](0064-material-standards-and-parts-list-groups.md)): a format's cost is its price,
+  ([Skraft's 0064](https://github.com/skraft-app/skraft/blob/main/docs/decisions/0064-material-standards-and-parts-list-groups.md)): a format's cost is its price,
   looked up and converted by the model, the solver seeing one integer cost per stock; offcuts
   on the shelf, quantities, kerf, trim, stages and offcut sizes are the plan's settings.
