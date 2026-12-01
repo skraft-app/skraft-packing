@@ -4,8 +4,11 @@
 # OpenCutList with the model's own settings, written to target/packing-data/ocl as the input
 # OpenCutList gives PackingSolver and the bins PackingSolver used.
 #
-#   scripts/packing-ocl.sh        # with SketchUp open on a model, OpenCutList installed and the
-#                                 # Claude Bridge extension started (a developer's tool)
+#   scripts/packing-ocl.sh                  # the model open in SketchUp
+#   scripts/packing-ocl.sh a.skp b.skp …    # each opened in turn, then closed unsaved
+#
+# SketchUp must run with OpenCutList installed and the Claude Bridge extension started (a
+# developer's tool).
 #
 # The files hold sizes, counts, stocks and settings only — no model, material or part name; a
 # file is named after a hash of the model's path. They stay out of the repository.
@@ -15,6 +18,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 here="$root/scripts/packing-ocl"
 out="$root/target/packing-data/ocl"
 bridge=http://127.0.0.1:7857
+sketchup="$(ps -axo comm= | grep -m1 'SketchUp.app/Contents/MacOS/SketchUp$' | sed 's|/Contents/MacOS/SketchUp$||' || true)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -35,24 +39,57 @@ else:
 
 curl -sS -m 5 -H 'X-Claude-Bridge: 1' "$bridge/ping" > /dev/null || { echo "no Claude Bridge at $bridge: start it in SketchUp" >&2; exit 1; }
 mkdir -p "$out"
-listing="$(eval_rb "$here/groups.rb")"
-model="$(echo "$listing" | field model | tr -d '"')"
-groups="$(echo "$listing" | field groups | python3 -I -c 'import json,sys; print(" ".join(json.load(sys.stdin) or []))')"
-[ -n "$model" ] || { echo "listing failed: $listing" >&2; exit 1; }
-n=0
-for group in $groups; do
-  n=$((n + 1))
-  file="$out/$model-$n.json"
-  sed "s/__GROUP__/$group/" "$here/start.rb" > "$work/start.rb"
-  sed "s|__OUT__|$file|" "$here/poll.rb" > "$work/poll.rb"
-  echo "$model-$n: $(eval_rb "$work/start.rb" | field)"
-  while :; do
-    sleep 2
-    state="$(eval_rb "$work/poll.rb" | field)"
-    case "$state" in
-      *'"running": true'*) ;;
-      *) echo "  $state"; break ;;
-    esac
+
+# Harvests the active model's groups.
+harvest() {
+  listing="$(eval_rb "$here/groups.rb")"
+  model="$(echo "$listing" | field model | tr -d '"')"
+  groups="$(echo "$listing" | field groups | python3 -I -c 'import json,sys; print(" ".join(json.load(sys.stdin) or []))')"
+  [ -n "$model" ] && [ "$model" != "null" ] || { echo "  listing failed: $listing" >&2; return 1; }
+  n=0
+  for group in $groups; do
+    n=$((n + 1))
+    file="$out/$model-$n.json"
+    sed "s/__GROUP__/$group/" "$here/start.rb" > "$work/start.rb"
+    sed "s|__OUT__|$file|" "$here/poll.rb" > "$work/poll.rb"
+    echo "$model-$n: $(eval_rb "$work/start.rb" | field || echo 'bridge error')"
+    while :; do
+      sleep 2
+      state="$(eval_rb "$work/poll.rb" | field || echo 'bridge error')"
+      case "$state" in
+        *'"running": true'*) ;;
+        *) echo "  $state"; break ;;
+      esac
+    done
   done
+}
+
+if [ $# -eq 0 ]; then
+  harvest
+fi
+for skp in "$@"; do
+  echo "== $skp"
+  sed "s|__PATH__|$skp|" "$here/close.rb" > "$work/close.rb"
+  # Opened as the Finder opens it: Sketchup.open_file within the bridge crashed SketchUp when no
+  # model was open.
+  open -a "$sketchup" "$skp"
+  state='opening'
+  for _ in $(seq 1 60); do
+    case "$state" in *'"active": true'*) break ;; esac
+    sleep 2
+    # The paths compared composed: macOS may give their accents decomposed.
+    if curl -sS -m 5 -H 'X-Claude-Bridge: 1' "$bridge/ping" 2> /dev/null | python3 -I -c '
+import json, sys, unicodedata
+nfc = lambda p: unicodedata.normalize("NFC", p or "")
+sys.exit(0 if nfc(json.load(sys.stdin).get("model_path")) == nfc(sys.argv[1]) else 1)' "$skp" 2> /dev/null; then
+      state='"active": true'
+    fi
+  done
+  case "$state" in
+    *'"active": true'*) harvest || echo "  harvest failed" ;;
+    *) echo "  not opened: $state" ;;
+  esac
+  eval_rb "$work/close.rb" > /dev/null || true
+  sleep 3
 done
 echo "$out: $(ls "$out" | wc -l | tr -d ' ') cut lists"
