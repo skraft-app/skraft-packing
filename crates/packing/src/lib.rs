@@ -70,3 +70,41 @@ pub(crate) mod rng {
         }
     }
 }
+
+/// A quick hash for the searches' sets: words multiplied and rotated, as rustc's. It may only
+/// tell what is in a set, never order anything.
+pub(crate) mod hash {
+    use std::hash::{BuildHasherDefault, Hasher};
+
+    pub(crate) type QuickHash = BuildHasherDefault<QuickHasher>;
+
+    #[derive(Default)]
+    pub(crate) struct QuickHasher(u64);
+
+    impl Hasher for QuickHasher {
+        fn finish(&self) -> u64 {
+            // The table takes the top bits and the low ones: mixed once more.
+            self.0 ^ (self.0 >> 32)
+        }
+
+        fn write(&mut self, bytes: &[u8]) {
+            for chunk in bytes.chunks(8) {
+                let mut word = [0; 8];
+                word[..chunk.len()].copy_from_slice(chunk);
+                self.write_u64(u64::from_le_bytes(word));
+            }
+        }
+
+        fn write_u64(&mut self, word: u64) {
+            self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+
+        fn write_i64(&mut self, word: i64) {
+            self.write_u64(word as u64);
+        }
+
+        fn write_usize(&mut self, word: usize) {
+            self.write_u64(word as u64);
+        }
+    }
+}

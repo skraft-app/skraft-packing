@@ -9,10 +9,10 @@
 //! or the budget's end.
 
 use std::collections::HashSet;
-use std::hash::{BuildHasherDefault, Hasher};
 
 use super::svc::{Kind, Layout, Pattern, Pile, Stack, Strip, in_strip, kinds, materialise};
 use super::{FirstCuts, SheetInstance, SheetPlan};
+use crate::hash::QuickHash;
 use crate::rng::Rng;
 use crate::{Cost, Length};
 
@@ -124,36 +124,6 @@ struct Child {
     guide: f64,
 }
 
-/// A quick hasher for the nodes seen: multiplied and rotated words, as rustc's. Only which nodes
-/// are in the set matters, never their order.
-#[derive(Default)]
-struct QuickHasher(u64);
-
-impl Hasher for QuickHasher {
-    fn finish(&self) -> u64 {
-        // The table takes the top bits and the low ones: mixed once more.
-        self.0 ^ (self.0 >> 32)
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.write_u64(u64::from(byte));
-        }
-    }
-
-    fn write_u64(&mut self, word: u64) {
-        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-
-    fn write_i64(&mut self, word: i64) {
-        self.write_u64(word as u64);
-    }
-
-    fn write_usize(&mut self, word: usize) {
-        self.write_u64(word as u64);
-    }
-}
-
 /// Children by their guide, then in their order: what a stable sort by the guide gives.
 fn by_guide(a: &(f64, usize), b: &(f64, usize)) -> std::cmp::Ordering {
     a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))
@@ -208,7 +178,7 @@ fn search(
     // pieces the nodes have left, a row per node.
     let mut children: Vec<Child> = Vec::new();
     let mut order: Vec<(f64, usize)> = Vec::new();
-    let mut seen: HashSet<(u64, Front), BuildHasherDefault<QuickHasher>> = HashSet::default();
+    let mut seen: HashSet<(u64, Front), QuickHash> = HashSet::default();
     let mut left: Vec<u32> = Vec::new();
     let mut next_left: Vec<u32> = Vec::new();
     let mut beam = 32usize;

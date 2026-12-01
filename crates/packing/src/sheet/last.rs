@@ -7,14 +7,20 @@
 //! sheet above the best often only needs its few emptiest sheets dealt again in the right way.
 //! One format only: with several, which sheet to free is a matter of costs.
 
-use super::{Cut, Sheet, SheetInstance, SheetPlan, SheetSettings, lay_out};
+use super::{Cut, Failed, Sheet, SheetInstance, SheetPlan, SheetSettings, lay_out};
 use crate::Cost;
 use crate::rng::Rng;
 
 /// With `settings`' `last_budget`, at most `last_most` sheets dealt again at once (6 rather than
 /// 4: three more 3NHO instances at their best known value, one more UO), then `last_draws` groups
 /// drawn at random once the least filled sheets fail, each within `last_draw_budget`.
-pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, settings: &SheetSettings, bound: Cost) -> SheetPlan {
+pub(super) fn empty_sheets(
+    instance: &SheetInstance,
+    mut plan: SheetPlan,
+    settings: &SheetSettings,
+    bound: Cost,
+    failed: &mut Failed,
+) -> SheetPlan {
     let budget = settings.last_budget;
     let most = settings.last_most as usize;
     if instance.stock.len() != 1 || budget == 0 {
@@ -30,7 +36,7 @@ pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, settin
         order.sort_by_key(|&s| filled[s]);
         // The least filled sheets first.
         for m in 2..=most.min(plan.sheets.len()) {
-            if deal(instance, &mut plan, &order[..m], room, &mut spent, budget) {
+            if deal(instance, &mut plan, &order[..m], room, &mut spent, budget, failed) {
                 continue 'freed;
             }
             if spent >= budget {
@@ -62,7 +68,7 @@ pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, settin
                 waste[s] = 0.0;
             }
             let cap = (spent + settings.last_draw_budget).min(budget);
-            if deal(instance, &mut plan, &chosen, room, &mut spent, cap) {
+            if deal(instance, &mut plan, &chosen, room, &mut spent, cap, failed) {
                 continue 'freed;
             }
         }
@@ -72,7 +78,15 @@ pub(super) fn empty_sheets(instance: &SheetInstance, mut plan: SheetPlan, settin
 }
 
 /// Deals the pieces of the sheets `chosen` to one sheet fewer, within `budget`; whether it did.
-fn deal(instance: &SheetInstance, plan: &mut SheetPlan, chosen: &[usize], room: i128, spent: &mut u64, budget: u64) -> bool {
+fn deal(
+    instance: &SheetInstance,
+    plan: &mut SheetPlan,
+    chosen: &[usize],
+    room: i128,
+    spent: &mut u64,
+    budget: u64,
+    failed: &mut Failed,
+) -> bool {
     let area = |item: usize| instance.items[item].length as i128 * instance.items[item].width as i128;
     let m = chosen.len();
     let mut items: Vec<usize> = chosen.iter().flat_map(|&s| plan.sheets[s].placements().into_iter().map(|p| p.item)).collect();
@@ -93,6 +107,7 @@ fn deal(instance: &SheetInstance, plan: &mut SheetPlan, chosen: &[usize], room: 
         room,
         spent,
         budget,
+        failed,
     };
     if !search.deal(0, 0) {
         return false;
@@ -117,6 +132,7 @@ struct Search<'a> {
     room: i128,
     spent: &'a mut u64,
     budget: u64,
+    failed: &'a mut Failed,
 }
 
 impl Search<'_> {
@@ -144,7 +160,7 @@ impl Search<'_> {
             }
             let mut items = self.sheets[s].clone();
             items.push(item);
-            let Some(cut) = lay_out(self.instance, &mut items, 0, self.spent) else { continue };
+            let Some(cut) = lay_out(self.instance, &mut items, 0, self.spent, self.failed) else { continue };
             let (old_items, old_cut) = (std::mem::replace(&mut self.sheets[s], items), self.cuts[s].replace(cut));
             self.area[s] += area;
             if self.deal(i + 1, s) {
@@ -179,7 +195,7 @@ mod tests {
             || pack(&instance, &[0], Choice::Area, Split::ShorterLeftover, &Opening::only(&instance, 0)).expect("a sheet").sheets.remove(0);
         let plan = SheetPlan { sheets: (0..4).map(|_| one()).collect() };
         let settings = SheetSettings { last_budget: 100_000, ..SheetSettings::default() };
-        let plan = empty_sheets(&instance, plan, &settings, cost_bound(&instance));
+        let plan = empty_sheets(&instance, plan, &settings, cost_bound(&instance), &mut Failed::default());
         assert_eq!(plan.sheets.len(), 1);
         assert_eq!(check(&instance, &plan), Ok(()));
     }

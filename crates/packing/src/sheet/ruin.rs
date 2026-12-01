@@ -9,7 +9,7 @@
 //! is kept when it costs no more and leaves its least filled sheet emptier: the waste gathers
 //! on one sheet, until a sheet is freed.
 
-use super::{Choice, Cut, Opening, Sheet, SheetInstance, SheetPlan, SheetSettings, Split, downsize, lay_out, pack};
+use super::{Choice, Cut, Failed, Opening, Sheet, SheetInstance, SheetPlan, SheetSettings, Split, downsize, lay_out, pack};
 use crate::Cost;
 use crate::rng::Rng;
 
@@ -23,7 +23,13 @@ struct Laid {
     area: i128,
 }
 
-pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, settings: &SheetSettings, bound: Cost) -> SheetPlan {
+pub(super) fn ruin_and_recreate(
+    instance: &SheetInstance,
+    start: SheetPlan,
+    settings: &SheetSettings,
+    bound: Cost,
+    failed: &mut Failed,
+) -> SheetPlan {
     let area = |item: usize| instance.items[item].length as i128 * instance.items[item].width as i128;
     let room = |t: usize| instance.inner(t).l as i128 * instance.inner(t).w as i128;
     let laid = |sheet: Sheet| {
@@ -82,7 +88,7 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
                 }
                 let mut items = attempt[s].items.clone();
                 items.push(item);
-                if let Some(cut) = lay_out(instance, &mut items, attempt[s].stock, &mut spent) {
+                if let Some(cut) = lay_out(instance, &mut items, attempt[s].stock, &mut spent, failed) {
                     let items = cut.placements().iter().map(|p| p.item).collect();
                     attempt[s] = Laid { stock: attempt[s].stock, cut, items, area: attempt[s].area + area(item) };
                     placed = true;
@@ -107,7 +113,7 @@ pub(super) fn ruin_and_recreate(instance: &SheetInstance, start: SheetPlan, sett
         }
         if instance.stock.len() > 1 {
             let mut plan = plan_of(&attempt);
-            downsize(instance, &mut plan, &mut spent);
+            downsize(instance, &mut plan, &mut spent, failed);
             attempt = plan.sheets.into_iter().map(laid).collect();
         }
 

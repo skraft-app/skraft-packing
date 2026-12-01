@@ -12,6 +12,9 @@ mod ruin;
 mod strips;
 mod svc;
 
+use std::collections::HashSet;
+
+use crate::hash::QuickHash;
 use crate::{Cost, Length, PackingError};
 
 /// Parts to cut from sheets taken from the stock.
@@ -544,7 +547,7 @@ impl Tree {
 pub fn greedy(instance: &SheetInstance, order: Order, choice: Choice, split: Split) -> Result<SheetPlan, PackingError> {
     instance.validate()?;
     let mut plan = pack(instance, &pieces(instance, order), choice, split, &Opening::new(instance)).ok_or(PackingError::NotEnoughStock)?;
-    downsize(instance, &mut plan, &mut 0);
+    downsize(instance, &mut plan, &mut 0, &mut Failed::default());
     Ok(plan)
 }
 
@@ -555,7 +558,11 @@ const LAYOUT_SPLITS: [Split; 4] = [Split::ShorterLeftover, Split::LongerLeftover
 
 /// The pieces `items` on one sheet of stock `t`, by the first of the greedy's settings that lays
 /// them all out; counts the pieces laid in `spent`.
-pub(crate) fn lay_out(instance: &SheetInstance, items: &mut [usize], t: usize, spent: &mut u64) -> Option<Cut> {
+pub(crate) fn lay_out(instance: &SheetInstance, items: &mut [usize], t: usize, spent: &mut u64, failed: &mut Failed) -> Option<Cut> {
+    if failed.has(items, t) {
+        *spent += (LAYOUT_ORDERS.len() * CHOICES.len() * LAYOUT_SPLITS.len() * items.len()) as u64;
+        return None;
+    }
     let open = Opening::only(instance, t);
     for order in LAYOUT_ORDERS {
         items.sort_by(|&a, &b| order_key(&instance.items[b], order).cmp(&order_key(&instance.items[a], order)).then(a.cmp(&b)));
@@ -568,12 +575,40 @@ pub(crate) fn lay_out(instance: &SheetInstance, items: &mut [usize], t: usize, s
             }
         }
     }
+    failed.add_last();
     None
+}
+
+/// The pieces `lay_out` could not lay out on a sheet of a stock, in one solve: the searches ask
+/// again and again, and its answer depends on nothing else. One found here counts the same work
+/// as it took, so that the searches stop where they would have. Each failure takes 24 times its
+/// pieces off the budgets: they bound how many there are.
+#[derive(Default)]
+pub(crate) struct Failed {
+    /// Each the stock, then the pieces' items in order: the whole, not its hash alone.
+    sets: HashSet<Box<[usize]>, QuickHash>,
+    /// The last one looked for.
+    last: Vec<usize>,
+}
+
+impl Failed {
+    fn has(&mut self, items: &[usize], t: usize) -> bool {
+        self.last.clear();
+        self.last.push(t);
+        self.last.extend_from_slice(items);
+        self.last[1..].sort_unstable();
+        self.sets.contains(self.last.as_slice())
+    }
+
+    /// Adds the last one looked for.
+    fn add_last(&mut self) {
+        self.sets.insert(self.last.as_slice().into());
+    }
 }
 
 /// Each sheet moved to a cheaper stock with a copy left, the cheapest its pieces still fit, the
 /// fullest sheets first.
-pub(crate) fn downsize(instance: &SheetInstance, plan: &mut SheetPlan, spent: &mut u64) {
+pub(crate) fn downsize(instance: &SheetInstance, plan: &mut SheetPlan, spent: &mut u64, failed: &mut Failed) {
     if instance.stock.len() < 2 {
         return;
     }
@@ -599,7 +634,7 @@ pub(crate) fn downsize(instance: &SheetInstance, plan: &mut SheetPlan, spent: &m
                 continue;
             }
             let mut items: Vec<usize> = plan.sheets[s].placements().iter().map(|p| p.item).collect();
-            if let Some(cut) = lay_out(instance, &mut items, t, spent) {
+            if let Some(cut) = lay_out(instance, &mut items, t, spent, failed) {
                 if let Some(n) = &mut left[current] {
                     *n += 1;
                 }
@@ -924,9 +959,10 @@ pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<
         }
     }
     // One sheet at the bound: nothing to deal between sheets, the polish lays it out.
+    let mut failed = Failed::default();
     let alone = best.sheets.len() == 1 && instance.cost(&best) <= bound;
-    let best = if alone { best } else { ruin::ruin_and_recreate(instance, best, settings, bound) };
-    let mut best = last::empty_sheets(instance, best, settings, bound);
+    let best = if alone { best } else { ruin::ruin_and_recreate(instance, best, settings, bound, &mut failed) };
+    let mut best = last::empty_sheets(instance, best, settings, bound, &mut failed);
     strips::fewer_sheets(instance, &mut best, settings.strips_budget, bound);
     polish::polish(instance, &mut best, settings.polish_tolerance);
     if instance.keep.is_some()
@@ -1123,6 +1159,25 @@ mod tests {
 
     fn leaf(x: Length, y: Length, length: Length, width: Length, content: Content) -> Cut {
         Cut { x, y, length, width, content }
+    }
+
+    #[test]
+    fn a_failure_remembered_answers_and_counts_as_one_worked_out() {
+        let mut rng = crate::rng::Rng(17);
+        let (mut again, mut repeated) = (Failed::default(), 0);
+        let items: Vec<(Length, Length, u32, bool)> =
+            (0..6).map(|_| (rng.range(20, 60), rng.range(20, 60), 1, rng.range(0, 1) == 1)).collect();
+        let inst = SheetInstance { stock: vec![SheetStock::format(100, 80), SheetStock::format(80, 60)], ..instance(100, 80, 3, &items) };
+        for _ in 0..2_000 {
+            let t = rng.range(0, 1) as usize;
+            let mut pieces: Vec<usize> = (0..rng.range(1, 5)).map(|_| rng.range(0, 5) as usize).collect();
+            let (mut spent, mut spent_again) = (0, 0);
+            let first = lay_out(&inst, &mut pieces.clone(), t, &mut spent, &mut Failed::default());
+            repeated += u32::from(again.has(&pieces, t));
+            assert_eq!(lay_out(&inst, &mut pieces, t, &mut spent_again, &mut again), first);
+            assert_eq!(spent_again, spent);
+        }
+        assert!(repeated > 100, "{repeated} failures remembered");
     }
 
     #[test]

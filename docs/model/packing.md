@@ -176,7 +176,10 @@ which is how the grain is respected.
   3. **Ruin and recreate** (after Schrimpf et al. and Christiaens and Vanden Berghe,
      `sheet/ruin.rs`). Each sheet keeps its pieces, and the greedy says whether it takes one
      more: it lays out its pieces and the new one under its 2 orders, 3 choices and 4 splits in
-     turn, until one fits them all. Each attempt empties the least filled sheet and takes up to
+     turn, until one fits them all. A solve remembers the pieces and stocks that failed
+     (`Failed`), the last sheets' search included: asked again, they fail at once, counting the
+     same work, so that the searches stop where they would have. **Why**: 69 to 95 % of the
+     greedy's runs there repeated a failure. Each attempt empties the least filled sheet and takes up to
      8 pieces off others at random. It then lays them back, largest first (give or take 30 %),
      each on the fullest sheet that takes it; a sheet is passed over 5 % of the time, and a new
      sheet is opened when none takes the piece, from the stock left. With several stocks, the
