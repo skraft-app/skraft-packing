@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, scripts/packing-data.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
 ---
 
 # Cutting plans
@@ -215,10 +215,11 @@ makes is checked too.
 ## Bench
 
 `apps/packing-bench` (`skraft-packing-bench`) runs the solvers on the literature's instances
-and says, set by set, how far their plans are from the reference.
+and on real cut lists, and says, set by set, how far their plans are from the reference.
 
 ```sh
 scripts/packing-data.sh                      # once: the instances, in target/packing-data
+scripts/packing-ocl.sh                       # per SketchUp model: its cut lists, in …/ocl
 cargo build --workspace
 target/debug/skraft-packing-bench            # every set; or some: sheet-ur linear-scholl-1
 ```
@@ -237,9 +238,20 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   sheet sets and Gschwind's. Otherwise it is the solver's lower bound, and the gap is then an
   upper estimate of the true one. **Why** best known values rather than PackingSolver's
   results: on these sets they are at least as good as PackingSolver's, and they cost no C++
-  build. PackingSolver itself will serve as the reference for real cut lists, which have no
-  known best.
-- **Costed sets** (`sheet-cintra-*`): the plan's cost is measured against the best known cost
+  build. PackingSolver itself is the reference for real cut lists, which have no known best.
+- **Real cut lists** (`ocl-sheets`, `ocl-bars`; `apps/packing-bench/src/ocl.rs`):
+  `scripts/packing-ocl.sh` packs each group of sheet goods or dimensional lumber of the model
+  open in SketchUp with OpenCutList's own worker and the model's own packing settings, through
+  the Claude Bridge developer extension, and keeps the input OpenCutList gave PackingSolver,
+  untouched, with the bins of each type it used and its time. The files hold sizes, counts,
+  stocks and settings only, named after a hash of the model's path, and stay in
+  `target/packing-data/ocl`, out of the repository. The bench reads PackingSolver's input as
+  PackingSolver does (inches times the truncation factor, 254 in a metric model: tenths of a
+  millimetre) and measures plans by their cost, each sheet's price where OpenCutList has one,
+  else its area; pieces no stock holds are left out, as OpenCutList leaves them unplaced.
+  **Why** OpenCutList's worker rather than a cut list export: the instance is then exactly
+  what PackingSolver solves in the workshop, settings and grain groups included.
+- **Costed sets** (`sheet-cintra-*`, `ocl-*`): the plan's cost is measured against the best known cost
   and the cost bound, rather than its sheets; `=ref` then counts the plans at or under the
   reference, and the « +1 » and « +2… » columns do not apply.
 - **Per set, the bench prints** the number of instances, how many reach the reference, how many

@@ -17,6 +17,8 @@
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
 //! upper estimate of the true one. A developer tool (its output in English).
 
+mod ocl;
+
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -37,6 +39,10 @@ struct Set {
 #[derive(Clone, Copy)]
 enum Kind {
     Linear,
+    /// Real cut lists from OpenCutList, for sheets or for bars (`ocl.rs`).
+    Ocl {
+        sheets: bool,
+    },
     /// Guillotine sheets, the parts turned or not, in so many stages (`None`: no limit) the
     /// first one way; `costed`: from every bin type the instance lists, at its cost, the plan's
     /// cost measured rather than its sheets.
@@ -144,6 +150,9 @@ const SETS: &[Set] = &[
         kind: Kind::Sheet { rotate: false, stages: None, first: FirstCuts::Any, costed: false },
         source: Source::Listed("rectangle/data_bin_packing_3hvo_others.csv"),
     },
+    // Real cut lists, harvested from SketchUp models with OpenCutList (none: nothing to run).
+    Set { name: "ocl-sheets", kind: Kind::Ocl { sheets: true }, source: Source::Folder("ocl") },
+    Set { name: "ocl-bars", kind: Kind::Ocl { sheets: false }, source: Source::Folder("ocl") },
 ];
 
 /// What the options change: how many instances per set, the solvers' settings.
@@ -229,6 +238,9 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
+        if runs.is_empty() {
+            continue;
+        }
         print_summary(set.name, &runs);
         for r in &runs {
             let best = r.best_known.map(|b| b.to_string()).unwrap_or_default();
@@ -274,6 +286,9 @@ fn print_summary(name: &str, runs: &[Run]) {
 }
 
 fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String> {
+    if let (Kind::Ocl { sheets }, Source::Folder(folder)) = (set.kind, &set.source) {
+        return ocl::run(&data.join(folder), sheets, options);
+    }
     let instances: Vec<(String, PathBuf, Option<u64>)> = match set.source {
         Source::Folder(folder) => {
             let dir = data.join(folder);
@@ -322,6 +337,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                 linear::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
                 Run { instance, best_known, bound: linear::lower_bound(&inst), ours: plan.bars.len() as u64, millis, costed: false }
             }
+            Kind::Ocl { .. } => unreachable!("run by ocl::run"),
             Kind::Sheet { rotate, stages, first, costed } => {
                 let stock = if costed {
                     bins.iter()
