@@ -13,12 +13,20 @@
 //! - **Incompatible pieces**: pieces no two of which fit one sheet together, side by side or
 //!   one above the other, however turned, each take a sheet; such a set gathered greedily, the
 //!   largest first. It proves the plans of a few large pieces the others leave unproven.
+//! - **Not on one sheet**: when the others say one sheet, a few pieces and one format, a
+//!   complete search over guillotine layouts (`exact`) may prove they do not fit it: two.
 //!
 //! All in integers: a bound must never be one too high.
 
 use super::SheetInstance;
+use super::exact::{self, Fit};
 use crate::Length;
 use crate::linear::{self, LinearInstance, LinearItem, LinearStock};
+
+/// At most so many pieces, and so many rectangles visited, for the search proving they do not
+/// fit one sheet.
+const ONE_SHEET_PIECES: usize = 16;
+const ONE_SHEET_RECTANGLES: u64 = 200_000;
 
 /// The `u^(k)` tried, `k` from 1.
 const MOST_K: i64 = 20;
@@ -52,11 +60,19 @@ pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
     if kinds.is_empty() {
         return 0;
     }
-    projection(&kinds, length, width, false)
+    let bound = projection(&kinds, length, width, false)
         .max(projection(&kinds, length, width, true))
         .max(l2(&kinds, length, width))
         .max(dual_feasible(&kinds, length, width))
-        .max(incompatible(&kinds, length, width))
+        .max(incompatible(&kinds, length, width));
+    if bound <= 1 && instance.stock.len() == 1 {
+        let pieces: Vec<usize> =
+            instance.items.iter().enumerate().flat_map(|(i, item)| std::iter::repeat_n(i, item.copies as usize)).collect();
+        if pieces.len() <= ONE_SHEET_PIECES && matches!(exact::fit(instance, &pieces, 0, ONE_SHEET_RECTANGLES), Fit::Impossible) {
+            return 2;
+        }
+    }
+    bound
 }
 
 #[cfg(test)]
