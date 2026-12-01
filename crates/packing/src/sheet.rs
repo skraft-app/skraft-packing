@@ -7,6 +7,7 @@
 
 mod bound;
 mod last;
+mod polish;
 mod ruin;
 mod svc;
 
@@ -868,7 +869,9 @@ pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<
         }
     }
     let best = ruin::ruin_and_recreate(instance, best, settings, bound);
-    Ok(last::empty_sheets(instance, best, settings.last_budget, bound))
+    let mut best = last::empty_sheets(instance, best, settings.last_budget, bound);
+    polish::polish(instance, &mut best);
+    Ok(best)
 }
 
 /// The least any plan costs: with one format alone, its cost times the fewest sheets; else the

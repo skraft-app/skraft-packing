@@ -1,0 +1,149 @@
+//! The offcuts of each sheet made as large as can be, once the sheets are chosen
+//! (docs/model/packing.md#sheets): each sheet's pieces laid out again on its stock under every
+//! order, choice and split of the greedy, and squeezed into the shortest (or narrowest) band of
+//! the sheet the greedy fits them in, the rest one offcut from edge to edge — as PackingSolver's
+//! leftovers objective does with the last bin. The layout keeping the most offcut value wins.
+//!
+//! The other searches choose which pieces go on which sheet, to use fewer or cheaper sheets;
+//! at equal cost they prefer larger offcuts, but they lay a sheet out by the first layout that
+//! fits. With few sheets — one, often, in a workshop's cut list — the layout is all that is left
+//! to choose.
+
+use super::{CHOICES, Content, Cut, FirstCuts, ORDERS, Opening, SPLITS, Sheet, SheetInstance, SheetPlan, SheetStock, order_key, pack};
+use crate::Length;
+
+pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan) {
+    if instance.keep.is_none() {
+        return;
+    }
+    for sheet in &mut plan.sheets {
+        let items: Vec<usize> = sheet.placements().iter().map(|p| p.item).collect();
+        let value = |cut: &Cut| instance.kept_value(&SheetPlan { sheets: vec![Sheet { stock: sheet.stock, cut: cut.clone() }] });
+        let mut best = value(&sheet.cut);
+        let mut candidates = layouts(instance, sheet.stock, &items);
+        for along_x in [true, false] {
+            candidates.extend(squeezed(instance, sheet.stock, &items, along_x));
+        }
+        for cut in candidates {
+            let v = value(&cut);
+            if v > best {
+                best = v;
+                sheet.cut = cut;
+            }
+        }
+    }
+}
+
+/// Every layout of `items` on one sheet of stock `t` the greedy's orders, choices and splits
+/// make.
+fn layouts(instance: &SheetInstance, t: usize, items: &[usize]) -> Vec<Cut> {
+    let mut found = Vec::new();
+    each_layout(instance, t, items, &mut |cut| {
+        found.push(cut);
+        true
+    });
+    found
+}
+
+/// Whether the greedy lays `items` out on one sheet of stock `t` some way.
+fn fits(instance: &SheetInstance, t: usize, items: &[usize]) -> bool {
+    let mut any = false;
+    each_layout(instance, t, items, &mut |_| {
+        any = true;
+        false
+    });
+    any
+}
+
+/// Calls `found` on each layout of `items` on one sheet of stock `t`, while it asks for more.
+fn each_layout(instance: &SheetInstance, t: usize, items: &[usize], found: &mut dyn FnMut(Cut) -> bool) {
+    let open = Opening::only(instance, t);
+    let mut items = items.to_vec();
+    for order in ORDERS {
+        items.sort_by(|&a, &b| order_key(&instance.items[b], order).cmp(&order_key(&instance.items[a], order)).then(a.cmp(&b)));
+        for choice in CHOICES {
+            for split in SPLITS {
+                if let Some(mut laid) = pack(instance, &items, choice, split, &open)
+                    && laid.sheets.len() == 1
+                    && !found(laid.sheets.remove(0).cut)
+                {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// The layouts of `items` in the shortest band of a sheet of stock `t` along `x` (or `y`) the
+/// greedy fits them in, by bisection, each followed by the rest of the sheet as one offcut: a
+/// first cut across the sheet, where the first stage may run that way.
+fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool) -> Vec<Cut> {
+    if instance.first_cuts == if along_x { FirstCuts::AcrossWidth } else { FirstCuts::AcrossLength } {
+        return Vec::new();
+    }
+    let inner = instance.inner(t);
+    let (full, across) = if along_x { (inner.l, inner.w) } else { (inner.w, inner.l) };
+    // The band's layouts as on a stock that narrow, its first cuts the band's way.
+    let narrow = |size: Length| {
+        let mut stock = instance.stock[t];
+        if along_x {
+            stock.length = size + 2 * instance.trim;
+        } else {
+            stock.width = size + 2 * instance.trim;
+        }
+        let first_cuts = if along_x { FirstCuts::AcrossLength } else { FirstCuts::AcrossWidth };
+        SheetInstance { stock: vec![SheetStock { copies: None, ..stock }], first_cuts, ..instance.clone() }
+    };
+    let area: i128 = items.iter().map(|&i| instance.items[i].length as i128 * instance.items[i].width as i128).sum();
+    let (mut lo, mut hi) = (((area / across.max(1) as i128) as Length).max(1), full);
+    if !fits(&narrow(hi), 0, items) {
+        return Vec::new();
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if fits(&narrow(mid), 0, items) { hi = mid } else { lo = mid + 1 }
+    }
+    let rest = full - hi - instance.kerf;
+    layouts(&narrow(hi), 0, items)
+        .into_iter()
+        .map(|cut| {
+            if rest <= 0 {
+                return cut;
+            }
+            let offcut = if along_x {
+                Cut { x: inner.x + hi + instance.kerf, y: inner.y, length: rest, width: across, content: Content::Offcut }
+            } else {
+                Cut { x: inner.x, y: inner.y + hi + instance.kerf, length: across, width: rest, content: Content::Offcut }
+            };
+            Cut { x: inner.x, y: inner.y, length: inner.l, width: inner.w, content: Content::Split { along_x, parts: vec![cut, offcut] } }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+
+    #[test]
+    fn the_pieces_are_squeezed_into_a_band_for_one_offcut() {
+        // Three 1568 or 1535 × 510 pieces on a 2520 × 1870 sheet, trimmed by 15, a kerf of 5:
+        // stacked in a 1568 band along the length, they leave one 932 × 1855 offcut, past the far
+        // trims (OpenCutList's plan of this cut list).
+        let inst = SheetInstance {
+            stock: vec![SheetStock::format(25200, 18700)],
+            kerf: 50,
+            trim: 150,
+            stages: Some(3),
+            first_cuts: FirstCuts::Any,
+            keep: Some((0, 0)),
+            items: vec![
+                SheetItem { length: 15680, width: 5100, copies: 1, rotate: false },
+                SheetItem { length: 15350, width: 5100, copies: 2, rotate: false },
+            ],
+        };
+        let plan = solve(&inst).unwrap();
+        assert_eq!(check(&inst, &plan), Ok(()));
+        let largest = offcuts(&inst, &plan).into_iter().max_by_key(|o| o.length * o.width).unwrap();
+        assert_eq!((largest.length, largest.width), (9320, 18550));
+    }
+}

@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/sheet/polish.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
 ---
 
 # Cutting plans
@@ -179,6 +179,14 @@ which is how the grain is respected.
      emptiest sheets dealt the right way. Its limit is which sheets it deals, not how a sheet
      is laid out: a budget ten times larger, shuffled orders in the layouts, or an exact
      search for the sheets the greedy fails, freed next to nothing more.
+  5. **The offcuts polished** (`sheet/polish.rs`), with offcuts to keep: each sheet's pieces
+     laid out again under the greedy's 108 settings, and squeezed into the shortest band of the
+     sheet along its length, then its width (by bisection, the band's first cuts its way), the
+     rest one offcut from edge to edge; the layout keeping the most offcut value wins. **Why**:
+     the searches choose the sheets; with few — one, often, in a workshop — the layout is all
+     there is left, and the greedy's splits, deciding by the leftovers' sizes alone, never
+     stack the pieces in a band across the sheet. PackingSolver's leftovers objective
+     squeezes its last bin the same way.
 - **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
   (5 million; the last sheets' search has its own budget), and attempts in a row without progress (10 000). Progress means a cheaper plan,
   or the least filled sheet emptier; an attempt accepted on a tie does not count. With no clock
