@@ -1,7 +1,7 @@
 # Cutting plans: a cut tree, stages, stock at a cost, offcuts kept
 
 - Status: accepted (2026-11-30; built: cut tree, trims, stages, stock at a cost, offcuts kept;
-  amended 2026-12-01: the far trims, every offcut kept by default)
+  amended 2026-12-01: the far trims, every offcut kept by default, prices from 0064)
 - Design: [Cutting plans](../model/packing.md)
 - Follows [0062](0062-cutting-plans-our-own-solver-measured-against-packingsolver.md)
 
@@ -85,3 +85,7 @@ no trim, unlimited stages):
 - The lower bounds become bounds on cost; with offcuts free, they weaken.
 - The bench keeps the literature's measure; workshop instances (OpenCutList cut lists) will be
   needed to judge the rest.
+- The prices and standard formats are the material's
+  ([0064](0064-material-standards-and-parts-list-groups.md)): a format's cost is its price,
+  looked up and converted by the model, the solver seeing one integer cost per stock; offcuts
+  on the shelf, quantities, kerf, trim, stages and offcut sizes are the plan's settings.
