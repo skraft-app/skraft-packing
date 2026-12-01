@@ -555,6 +555,29 @@ impl Filler<'_> {
     }
 }
 
+/// The pieces `items` on one sheet of stock `t` by the most valuable pattern of them, if it holds
+/// them all: strips, stacks and piles, whose cuts the pieces share (sheet/polish.rs).
+pub(super) fn lay_out(instance: &SheetInstance, t: usize, items: &[usize]) -> Option<Cut> {
+    let kinds = kinds(instance);
+    let kind_of = |item: usize| kinds.iter().position(|k| k.items.contains(&item)).expect("a kind per item");
+    let mut queues: Vec<Vec<usize>> = vec![Vec::new(); kinds.len()];
+    for &item in items {
+        queues[kind_of(item)].push(item);
+    }
+    let demand: Vec<u64> = queues.iter().map(|q| q.len() as u64).collect();
+    let values: Vec<f64> = kinds.iter().map(Kind::area).collect();
+    let mut spent = 0;
+    let mut pattern = pattern(instance, t, &kinds, &values, &demand, &mut spent)?;
+    refill(instance, &kinds, &values, &mut pattern, &demand, &mut spent);
+    if pattern.counts != demand {
+        return None;
+    }
+    let inner = instance.inner(t);
+    Some(build(&kinds, instance.kerf, &pattern.layout, (inner.x, inner.y), (inner.l, inner.w), &mut |k| {
+        queues[k].pop().expect("a piece of the kind")
+    }))
+}
+
 /// The sheets of the patterns used, each kind's pieces handed out item by item.
 fn materialise(instance: &SheetInstance, kinds: &[Kind], uses: &[(Pattern, u64)]) -> SheetPlan {
     let mut next = vec![0usize; kinds.len()];

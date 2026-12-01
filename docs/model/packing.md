@@ -185,7 +185,9 @@ which is how the grain is respected.
   5. **The offcuts polished** (`sheet/polish.rs`), with offcuts to keep: each sheet's pieces
      laid out again under the greedy's 108 settings, and squeezed into the shortest band of the
      sheet along its length, then its width (by bisection, the band's first cuts its way), the
-     rest one offcut from edge to edge; the layout keeping the most offcut value wins. **Why**:
+     rest one offcut from edge to edge; also by the value correction's strips and stacks
+     (`svc::lay_out`), when they hold them all. The layout keeping the most offcut value wins,
+     the one with the fewest saw cuts among those within 3 % of it. **Why**:
      the searches choose the sheets; with few — one, often, in a workshop — the layout is all
      there is left, and the greedy's splits, deciding by the leftovers' sizes alone, never
      stack the pieces in a band across the sheet. PackingSolver's leftovers objective

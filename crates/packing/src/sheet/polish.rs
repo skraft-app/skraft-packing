@@ -1,8 +1,10 @@
 //! The offcuts of each sheet made as large as can be, once the sheets are chosen
 //! (docs/model/packing.md#sheets): each sheet's pieces laid out again on its stock under every
-//! order, choice and split of the greedy, and squeezed into the shortest (or narrowest) band of
-//! the sheet the greedy fits them in, the rest one offcut from edge to edge — as PackingSolver's
-//! leftovers objective does with the last bin. The layout keeping the most offcut value wins.
+//! order, choice and split of the greedy, by the value correction's strips and stacks, and
+//! squeezed into the shortest (or narrowest) band of the sheet the greedy fits them in, the rest
+//! one offcut from edge to edge — as PackingSolver's leftovers objective does with the last bin.
+//! The layout keeping the most offcut value wins, the one with the fewest cuts among those within
+//! a tolerance of it.
 //!
 //! The other searches choose which pieces go on which sheet, to use fewer or cheaper sheets;
 //! at equal cost they prefer larger offcuts, but they lay a sheet out by the first layout that
@@ -12,6 +14,10 @@
 use super::{CHOICES, Content, Cut, FirstCuts, ORDERS, Opening, SPLITS, Sheet, SheetInstance, SheetPlan, SheetStock, order_key, pack};
 use crate::Length;
 
+/// How much offcut value a layout may give up for fewer cuts: on the real cut lists, 3 % saves
+/// a few cuts and never makes the largest offcut smaller.
+const TOLERANCE: f64 = 0.03;
+
 pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan) {
     if instance.keep.is_none() {
         return;
@@ -19,18 +25,21 @@ pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan) {
     for sheet in &mut plan.sheets {
         let items: Vec<usize> = sheet.placements().iter().map(|p| p.item).collect();
         let value = |cut: &Cut| instance.kept_value(&SheetPlan { sheets: vec![Sheet { stock: sheet.stock, cut: cut.clone() }] });
-        let mut best = value(&sheet.cut);
-        let mut candidates = layouts(instance, sheet.stock, &items);
+        let mut candidates = vec![sheet.cut.clone()];
+        candidates.extend(layouts(instance, sheet.stock, &items));
         for along_x in [true, false] {
             candidates.extend(squeezed(instance, sheet.stock, &items, along_x));
         }
-        for cut in candidates {
-            let v = value(&cut);
-            if v > best {
-                best = v;
-                sheet.cut = cut;
-            }
-        }
+        candidates.extend(super::svc::lay_out(instance, sheet.stock, &items));
+        // The most offcut value, give or take the tolerance, then the fewest cuts.
+        let scored: Vec<(i128, usize, Cut)> = candidates.into_iter().map(|cut| (value(&cut), cut.cuts().len(), cut)).collect();
+        let top = scored.iter().map(|c| c.0).max().unwrap_or(0) as f64;
+        let chosen = scored
+            .into_iter()
+            .filter(|c| c.0 as f64 >= top * (1.0 - TOLERANCE))
+            .min_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+            .expect("the sheet's own layout");
+        sheet.cut = chosen.2;
     }
 }
 
@@ -104,12 +113,13 @@ fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool) 
         if fits(&narrow(mid), 0, items) { hi = mid } else { lo = mid + 1 }
     }
     let rest = full - hi - instance.kerf;
+    // A band leaving less than a cut is no band: the full sheet's layouts are tried already.
+    if rest <= 0 {
+        return Vec::new();
+    }
     layouts(&narrow(hi), 0, items)
         .into_iter()
         .map(|cut| {
-            if rest <= 0 {
-                return cut;
-            }
             let offcut = if along_x {
                 Cut { x: inner.x + hi + instance.kerf, y: inner.y, length: rest, width: across, content: Content::Offcut }
             } else {
