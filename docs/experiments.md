@@ -11,6 +11,29 @@ lower bound), in all or as a share; `=ref` the instances at the reference; on th
 plans. Times are means per instance and were often taken on a loaded machine: trust their order,
 not their digits.
 
+## Open
+
+What is left to do, with where it stands; an entry below says how it came to stand there.
+
+- **New solvers: « Rectangle » and « Imbriqué »** (Skraft's
+  [0067](https://github.com/skraft-app/skraft/blob/main/docs/decisions/0067-presets-and-action-boxes.md)):
+  rectangles placed freely on a sheet, not cut through (a CNC, a laser), and the parts' true
+  outlines nested, turned and mirrored as allowed. Our own, here beside the bars' and the
+  guillotine's, each with its decision; Skraft offers a type only once its solver exists.
+  « Imbriqué » also needs the parts' outlines from Skraft. The largest open work.
+- **Dense sheets**: on a sheet 85 % full, OpenCutList gets both fewer cuts and a larger offcut
+  (93 cuts, 0.272 m² against our 101, 0.240). Shelf heuristics are spent
+  (`attempt/dense-shelves`); what is left is a search over strips with backtracking, as
+  PackingSolver's tree search — not the generic beam of `attempt/tree-search`.
+- **Bars**: Falkenauer T stays one bar above on 76 of 80 (triplets filling a bar exactly: an
+  exact search on triplets, not pricing); the bars' settings were never raced
+  (`scripts/packing-tune.py` knows the sheets' only); the real corpus has 2 bar cut lists only.
+- **Proofs**: 5 of the 47 real sheet cut lists stay unproven (bound one sheet below), searching
+  to the stall, under a second each; an LP-type bound (column generation) would prove them —
+  comfort more than gain. The exact one-sheet proof costs too much (`attempt/one-sheet-proof`).
+- **The corpus**: 49 real cut lists from 11 models, all one stock format: more models, several
+  formats and offcuts on the shelf would judge what the literature cannot.
+
 ## 2026-11-30 — Baseline
 
 FFD/BFD on bars, Jylänki's guillotine greedy × 108 settings on sheets, no kerf
