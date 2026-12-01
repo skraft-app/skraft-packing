@@ -25,9 +25,7 @@ What is left to do, with where it stands; an entry below says how it came to sta
   can; one real cut list of 210 still takes one too many (92 % full in OpenCutList's plan). At as
   many sheets, the waste is gathered on the last one, but the largest offcut is still smaller
   than OpenCutList's on 55 of 210 real lists (larger on 24, seed 1). The search has not been
-  tried for one sheet's layout in the polish, nor with several formats. Its
-  peak memory about doubled on the literature when it was made faster (55e3f5f): UO 338 → 696 MB,
-  3NHO 367 → 660; not yet looked into.
+  tried for one sheet's layout in the polish, nor with several formats.
 - **Bars**: 4 of Falkenauer T's 80 stay one bar above, the triplets' search out of budget; bars
   to fill exactly other than by threes have no such search. The settings' race found nothing
   better, before the corpus grew from 2 real bar cut lists to 51, all at OpenCutList's cost.
@@ -360,6 +358,29 @@ three stages 122 / 156 / 156. The failures add little (3NHR's first 60 of traini
 each: about 43 → 45 MB); the rise is 55e3f5f's, which was checked for its plans and
 instructions, not its memory. It varies between runs of one binary, up to 100 MB on UO.
 
+**Corrected since**: the rise was not 55e3f5f's. These are the bench's whole process, hundreds
+of solves in a row, and grow with their number; the version before it, run again on UO, gave
+338, 400 and 1101 MB. What a solve holds, counted in the allocator, peaks at about 100 MB; from
+before 55e3f5f to with these changes it rose 7 to 16 % (the memory entry below).
+
 Not tried: skipping the second order when it gives the first's sequence (7 to 34 % of the runs,
 likely mostly the failures above). Counted and left: a check of the areas before the first run
 (0 to 5 %).
+
+## 2026-12-01 — Sheets: less memory for the search over strips — kept
+
+(bee9c8f) Looked into for a rise that was not there: the process's footprint on the
+bench, which grows with the solves and varies threefold between runs of one binary (the
+correction above). Counted instead in an allocator wrapped for the bench: the bytes in use, their
+peak during each solve, a block being moved counted twice. It does not depend on what the
+system keeps. The search's buffers made most of the peak, its children first: up to 60 MB of
+the 88 they took at once on UO.
+
+A child keeps its guide, rank, parent and how it is laid (120 → 24 bytes), its front worked out
+again when the beam looks at it; a step takes 12 bytes instead of 24. Peak bytes of a solve,
+greatest over the set, before 55e3f5f / at 3e64dc9 / with this: UO 95 / 101 / 30 MB, 3NHO
+95 / 104 / 26, the others' three stages 56 / 65 / 30, real cut lists 62 / 68 / 29; mean over
+UO 7.6 / 8.0 / 2.4, the real lists 4.3 / 4.5 / 1.7. Training, one run each: 2 to 3 % more
+instructions, cycles 0 to −3 %. Neutral: every sheet set, both halves, two seeds, against
+3e64dc9: the same cost on all 2478 instances, the same workshop figures; CPU time, all four
+runs at once, 737 → 734 and 739 → 737 s.
