@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/packing", "apps/packing-bench"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/skraft-app/skraft-packing"
+publish = false
+
+[workspace.dependencies]
+skraft-packing = { path = "crates/packing" }
+serde_json = "1"
+
+[profile.dev.package.skraft-packing]
+# The solvers search: unoptimised, the bench's times mean nothing.
+opt-level = 3
