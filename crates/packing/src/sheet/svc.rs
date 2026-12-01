@@ -16,11 +16,11 @@ use crate::rng::Rng;
 use crate::{Cost, Length, knapsack};
 
 /// Pieces of one size and grain: interchangeable.
-struct Kind {
-    length: Length,
-    width: Length,
-    rotate: bool,
-    items: Vec<usize>,
+pub(super) struct Kind {
+    pub length: Length,
+    pub width: Length,
+    pub rotate: bool,
+    pub items: Vec<usize>,
 }
 
 impl Kind {
@@ -33,13 +33,13 @@ impl Kind {
         if turned { (self.width, self.length) } else { (self.length, self.width) }
     }
 
-    fn orientations(&self) -> impl Iterator<Item = bool> {
+    pub fn orientations(&self) -> impl Iterator<Item = bool> {
         let turn = self.rotate && self.length != self.width;
         [false, true].into_iter().filter(move |&turned| !turned || turn)
     }
 }
 
-fn kinds(instance: &SheetInstance) -> Vec<Kind> {
+pub(super) fn kinds(instance: &SheetInstance) -> Vec<Kind> {
     let mut kinds: Vec<Kind> = Vec::new();
     for (i, item) in instance.items.iter().enumerate().filter(|(_, item)| item.copies > 0) {
         let same = kinds.iter().position(|k| (k.length, k.width, k.rotate) == (item.length, item.width, item.rotate));
@@ -60,49 +60,49 @@ pub(super) fn worth_it(instance: &SheetInstance) -> bool {
 /// A stack: piles of pieces one past the other across the strip, each pile `count` pieces of
 /// a kind; a piece narrower than the stack is freed from its waste by a recut.
 #[derive(Clone)]
-struct Stack {
+pub(super) struct Stack {
     /// Along the strip.
-    width: Length,
-    piles: Vec<Pile>,
+    pub width: Length,
+    pub piles: Vec<Pile>,
     /// What fills the waste past its piles, in unlimited stages.
-    under: Option<Box<Layout>>,
+    pub under: Option<Box<Layout>>,
     /// What fills the waste beside each piece narrower than the stack, in their order, in
     /// unlimited stages.
-    beside: Vec<Option<Box<Layout>>>,
+    pub beside: Vec<Option<Box<Layout>>>,
 }
 
 #[derive(Clone)]
-struct Pile {
-    kind: usize,
-    turned: bool,
-    count: u64,
+pub(super) struct Pile {
+    pub kind: usize,
+    pub turned: bool,
+    pub count: u64,
 }
 
 #[derive(Clone)]
-struct Strip {
+pub(super) struct Strip {
     /// Across the strip.
-    depth: Length,
-    stacks: Vec<Stack>,
+    pub depth: Length,
+    pub stacks: Vec<Stack>,
     /// What fills the waste past its stacks, in unlimited stages.
-    tail: Option<Box<Layout>>,
+    pub tail: Option<Box<Layout>>,
 }
 
 /// Strips across a rectangle.
 #[derive(Clone)]
-struct Layout {
+pub(super) struct Layout {
     /// The strips lie one past the other along `y` (cut across the width), else along `x`.
-    along_y: bool,
-    strips: Vec<Strip>,
+    pub along_y: bool,
+    pub strips: Vec<Strip>,
     /// What fills the waste past its strips, in unlimited stages.
-    rest: Option<Box<Layout>>,
+    pub rest: Option<Box<Layout>>,
 }
 
 #[derive(Clone)]
-struct Pattern {
-    stock: usize,
-    layout: Layout,
+pub(super) struct Pattern {
+    pub stock: usize,
+    pub layout: Layout,
     /// Pieces of each kind.
-    counts: Vec<u64>,
+    pub counts: Vec<u64>,
 }
 
 /// The best plan of at most `svc_passes` passes — the cheapest, then the one keeping most —, or
@@ -218,7 +218,7 @@ fn pattern(instance: &SheetInstance, t: usize, kinds: &[Kind], values: &[f64], d
 }
 
 /// A kind's sizes in a strip's frame: along it, across it.
-fn in_strip(kind: &Kind, turned: bool, along_y: bool) -> (Length, Length) {
+pub(super) fn in_strip(kind: &Kind, turned: bool, along_y: bool) -> (Length, Length) {
     let (l, w) = kind.size(turned);
     if along_y { (l, w) } else { (w, l) }
 }
@@ -717,7 +717,7 @@ fn shelve(
 }
 
 /// The sheets of the patterns used, each kind's pieces handed out item by item.
-fn materialise(instance: &SheetInstance, kinds: &[Kind], uses: &[(Pattern, u64)]) -> SheetPlan {
+pub(super) fn materialise(instance: &SheetInstance, kinds: &[Kind], uses: &[(Pattern, u64)]) -> SheetPlan {
     let mut next = vec![0usize; kinds.len()];
     let mut sheets = Vec::new();
     for (pattern, times) in uses {

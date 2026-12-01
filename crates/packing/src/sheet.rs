@@ -9,6 +9,7 @@ mod bound;
 mod last;
 mod polish;
 mod ruin;
+mod strips;
 mod svc;
 
 use crate::{Cost, Length, PackingError};
@@ -841,6 +842,8 @@ pub struct SheetSettings {
     pub svc_budget: u64,
     /// Pieces the search emptying the last sheets may lay, all its tries together.
     pub last_budget: u64,
+    /// Children the search over strips may look at, for each sheet it tries to take off.
+    pub strips_budget: u64,
     pub seed: u64,
 
     // How the searches search: each tuned on the bench (docs/model/packing.md#bench).
@@ -874,6 +877,7 @@ impl Default for SheetSettings {
             svc_passes: 50,
             svc_budget: 20_000_000,
             last_budget: 2_000_000,
+            strips_budget: 20_000_000,
             seed: 0x5eed,
             blink: 0.05,
             ruin_share: 0.1,
@@ -892,7 +896,8 @@ impl Default for SheetSettings {
 
 /// The best plan of the solvers: the greedy over every order, choice and split; then, while
 /// above the cost bound, the value correction over sheets when the copies count, ruin and
-/// recreate from the best so far, and a complete search emptying the last sheets.
+/// recreate from the best so far, a complete search emptying the last sheets, and a search over
+/// strips for fewer sheets.
 pub fn solve(instance: &SheetInstance) -> Result<SheetPlan, PackingError> {
     solve_with(instance, &SheetSettings::default())
 }
@@ -918,6 +923,7 @@ pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<
     let alone = best.sheets.len() == 1 && instance.cost(&best) <= bound;
     let best = if alone { best } else { ruin::ruin_and_recreate(instance, best, settings, bound) };
     let mut best = last::empty_sheets(instance, best, settings, bound);
+    strips::fewer_sheets(instance, &mut best, settings.strips_budget, bound);
     polish::polish(instance, &mut best, settings.polish_tolerance);
     Ok(best)
 }
@@ -1091,6 +1097,7 @@ mod tests {
             svc_passes: 5,
             svc_budget: 200_000,
             last_budget: 20_000,
+            strips_budget: 100_000,
             seed: 1,
             ..SheetSettings::default()
         }

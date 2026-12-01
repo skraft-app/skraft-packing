@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/sheet/polish.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/sheet/polish.rs, crates/packing/src/sheet/strips.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
 ---
 
 # Cutting plans
@@ -194,7 +194,23 @@ which is how the grain is respected.
      emptiest sheets dealt the right way. Its limit is which sheets it deals, not how a sheet
      is laid out: a budget ten times larger, shuffled orders in the layouts, or an exact
      search for the sheets the greedy fails, freed next to nothing more.
-  5. **The offcuts polished** (`sheet/polish.rs`), with offcuts to keep: each sheet's pieces
+  5. **A search over strips** (`sheet/strips.rs`, after PackingSolver's tree search), with one
+     format, while the plan is above the bound: every piece laid again on one sheet fewer,
+     again while that succeeds. Pieces are laid one by one, sheet after sheet: piled on the
+     current stack (from three stages, the widest first, then by kind), or beginning a stack,
+     a strip, or — when no piece left goes on the sheet — a new sheet, its strips either way
+     `first_cuts` allows. A piece narrower or shallower than its place is freed by a recut. In
+     unlimited stages it only finds plans of three. What is behind the front, where the next
+     piece goes, takes no more pieces: a node wasting more there than the sheets aimed at can
+     spare is dropped, so the denser the sheets, the fewer the nodes. An iterated beam: nodes
+     with as many pieces laid are compared by the share wasted, over the mean area of the
+     pieces laid then alone, twins (the same pieces left and the same front) kept once; the
+     beam starts at 32 and doubles until a plan, or 20 million children looked at for each
+     sheet tried (`strips_budget`). **Why**: where sheets must be nearly full, the searches
+     above deal pieces to sheets the greedy lays out and stay one sheet above; the greedy
+     never plans a strip as a whole. Earlier, before the ruin and recreate, it found no more
+     and lost a plan; with 5 million children it found fewer.
+  6. **The offcuts polished** (`sheet/polish.rs`), with offcuts to keep: each sheet's pieces
      laid out again under the greedy's 108 settings, and squeezed into the shortest band of the
      sheet along its length, then its width (by bisection, the band's first cuts its way), the
      rest one offcut from edge to edge; also by the value correction's strips and stacks
@@ -212,8 +228,8 @@ which is how the grain is respected.
      3. Shelves are not tried within the search: five times the time for a little offcut. PackingSolver's leftovers objective
      squeezes its last bin the same way.
 - **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
-  (5 million; the last sheets' search has its own budget), and attempts in a row without
-  progress (10 000; 300 once at the cost bound with offcuts to keep, `stall_at_bound`, and
+  (5 million; the last sheets' search and the one over strips have their own budgets), and
+  attempts in a row without progress (10 000; 300 once at the cost bound with offcuts to keep, `stall_at_bound`, and
   none for a single sheet at the bound, which the polish lays out). Progress means a cheaper
   plan, or the least filled sheet emptier; an attempt accepted on a tie does not count. With no
   clock and a fixed seed, a run always gives the same plan. A plan already optimal but above the

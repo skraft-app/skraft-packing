@@ -1,0 +1,335 @@
+//! A tree search over strips (after Fontan and Libralesso's PackingSolver): the pieces laid one
+//! by one, sheet after sheet, each in the stack being piled, in a new stack of the strip, in a
+//! new strip or on a new sheet (docs/model/packing.md#sheets).
+//!
+//! What is behind the front — the strips closed, the stacks closed, the pile — takes no more
+//! pieces: its waste is known, and a node wasting more than the sheets aimed at can spare is
+//! dropped. The denser the sheets, the fewer the nodes. An iterated beam: the nodes with as many
+//! pieces laid compared by a guide, the best kept, the beam twice as wide each time, until a plan
+//! or the budget's end.
+
+use std::collections::HashSet;
+
+use super::svc::{Kind, Layout, Pattern, Pile, Stack, Strip, in_strip, kinds, materialise};
+use super::{FirstCuts, SheetInstance, SheetPlan};
+use crate::rng::Rng;
+use crate::{Cost, Length};
+
+/// Takes sheets off `plan`, one at a time, while the search finds how within `budget` children
+/// looked at each time, down to the cost `bound`. One format only.
+pub(super) fn fewer_sheets(instance: &SheetInstance, plan: &mut SheetPlan, budget: u64, bound: Cost) {
+    while instance.stock.len() == 1 && instance.cost(plan) > bound {
+        match on_sheets(instance, plan.sheets.len() as u64 - 1, budget) {
+            Some(fewer) => *plan = fewer,
+            None => break,
+        }
+    }
+}
+
+/// The instance's pieces on at most `sheets` sheets of its only format, if the search finds how
+/// within `budget` children looked at.
+fn on_sheets(instance: &SheetInstance, sheets: u64, budget: u64) -> Option<SheetPlan> {
+    let kinds = kinds(instance);
+    let (layouts, _) = search(instance, &kinds, sheets, budget)?;
+    let uses: Vec<(Pattern, u64)> =
+        layouts.into_iter().map(|layout| (Pattern { stock: 0, layout, counts: vec![0; kinds.len()] }, 1)).collect();
+    Some(materialise(instance, &kinds, &uses))
+}
+
+/// Where a node lays its next piece. All lengths have the kerf.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Front {
+    /// Sheets begun.
+    sheets: u64,
+    /// The way the sheet's strips lie.
+    along_y: bool,
+    /// The strip's start across the sheet, and its depth so far.
+    strip: Length,
+    depth: Length,
+    /// The stack's start along the strip, its width, and how much of the depth it piles.
+    stack: Length,
+    width: Length,
+    pile: Length,
+    /// The stack's last piece's kind: a pile's pieces go the widest first, then by kind.
+    last: usize,
+    /// The last piece's length along the strip.
+    last_width: Length,
+}
+
+/// What a piece begins.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Begins {
+    Nothing,
+    Stack,
+    Strip,
+    Sheet,
+}
+
+/// A piece laid, after its parent's.
+#[derive(Clone, Copy)]
+struct Step {
+    parent: usize,
+    kind: usize,
+    turned: bool,
+    begins: Begins,
+    along_y: bool,
+}
+
+#[derive(Clone)]
+struct Node {
+    /// Its last step, `usize::MAX` for the root.
+    step: usize,
+    front: Front,
+    left: Vec<u32>,
+    /// Of the pieces left, for the copies of a node.
+    hash: u64,
+    /// The area of the pieces laid.
+    area: i128,
+}
+
+struct Child {
+    parent: usize,
+    step: Step,
+    front: Front,
+    hash: u64,
+    guide: f64,
+}
+
+/// The layouts of the sheets, and the children looked at.
+fn search(instance: &SheetInstance, kinds: &[Kind], sheets: u64, budget: u64) -> Option<(Vec<Layout>, u64)> {
+    let k = instance.kerf;
+    let inner = instance.inner(0);
+    let (length, width) = (inner.l + k, inner.w + k);
+    let room = length as i128 * width as i128;
+    let areas: Vec<i128> = kinds.iter().map(|kind| (kind.length + k) as i128 * (kind.width + k) as i128).collect();
+    let pieces: usize = kinds.iter().map(|kind| kind.items.len()).sum();
+    let total: i128 = kinds.iter().zip(&areas).map(|(kind, a)| kind.items.len() as i128 * a).sum();
+    let spare = sheets as i128 * room - total;
+    if spare < 0 || pieces == 0 {
+        return None;
+    }
+    let ways: &[bool] = match instance.first_cuts {
+        FirstCuts::AcrossWidth => &[true],
+        FirstCuts::AcrossLength => &[false],
+        FirstCuts::Any => &[true, false],
+    };
+    let piles = instance.stages.is_none_or(|n| n >= 3);
+    let mut rng = Rng(0x57a1_5eed);
+    let keys: Vec<u64> = kinds.iter().map(|_| rng.range(1, i64::MAX - 1) as u64).collect();
+
+    let mut spent = 0u64;
+    let mut beam = 32usize;
+    while spent < budget {
+        // Both guides in turn: the share wasted, then over the pieces' mean area.
+        for by_size in [true, false] {
+            let mut steps: Vec<Step> = Vec::new();
+            let front = Front { sheets: 0, along_y: true, strip: 0, depth: 0, stack: 0, width: 0, pile: 0, last: 0, last_width: 0 };
+            let left = kinds.iter().map(|kind| kind.items.len() as u32).collect();
+            let mut nodes = vec![Node { step: usize::MAX, front, left, hash: 0, area: 0 }];
+            let mut whole = true;
+            for laid in 1..=pieces {
+                let mut children: Vec<Child> = Vec::new();
+                for (n, node) in nodes.iter().enumerate() {
+                    let mut lay = |kind: usize, turned: bool, begins: Begins, along_y: bool| {
+                        spent += 1;
+                        let (la, lc) = in_strip(&kinds[kind], turned, along_y);
+                        let (la, lc) = (la + k, lc + k);
+                        let (along, across) = if along_y { (length, width) } else { (width, length) };
+                        let f = node.front;
+                        let mut front = match begins {
+                            Begins::Nothing => Front { pile: f.pile + lc, ..f },
+                            Begins::Stack => Front { stack: f.stack + f.width, width: la, pile: lc, ..f },
+                            Begins::Strip => Front { strip: f.strip + f.depth, depth: 0, stack: 0, width: la, pile: lc, ..f },
+                            Begins::Sheet => {
+                                Front { sheets: f.sheets + 1, along_y, strip: 0, depth: 0, stack: 0, width: la, pile: lc, ..f }
+                            }
+                        };
+                        front.depth = front.depth.max(front.pile);
+                        (front.last, front.last_width) = (kind, la);
+                        if front.stack + front.width > along || front.strip + front.depth > across {
+                            return;
+                        }
+                        let area = node.area + areas[kind];
+                        let used = (front.sheets - 1) as i128 * room
+                            + front.strip as i128 * along as i128
+                            + front.stack as i128 * front.depth as i128
+                            + front.width as i128 * front.pile as i128;
+                        let waste = used - area;
+                        if waste > spare {
+                            return;
+                        }
+                        let share = waste as f64 / used as f64;
+                        let guide = if by_size { (0.01 + share) / (area as f64 / laid as f64) } else { share };
+                        let step = Step { parent: node.step, kind, turned, begins, along_y };
+                        children.push(Child { parent: n, step, front, hash: node.hash.wrapping_add(keys[kind]), guide });
+                    };
+                    for (kind, _) in node.left.iter().enumerate().filter(|&(_, &left)| left > 0) {
+                        if node.front.sheets == 0 {
+                            break;
+                        }
+                        let along_y = node.front.along_y;
+                        for turned in kinds[kind].orientations() {
+                            let la = in_strip(&kinds[kind], turned, along_y).0 + k;
+                            let f = &node.front;
+                            if piles && (la < f.last_width || (la == f.last_width && kind >= f.last)) {
+                                lay(kind, turned, Begins::Nothing, along_y);
+                            }
+                            lay(kind, turned, Begins::Stack, along_y);
+                            lay(kind, turned, Begins::Strip, along_y);
+                        }
+                    }
+                    // A new sheet only when no piece left goes on this one.
+                    if node.front.sheets < sheets
+                        && (node.front.sheets == 0 || !fits(&node.front, kinds, &node.left, (length, width), k, piles))
+                    {
+                        for (kind, _) in node.left.iter().enumerate().filter(|&(_, &left)| left > 0) {
+                            for &along_y in ways {
+                                for turned in kinds[kind].orientations() {
+                                    lay(kind, turned, Begins::Sheet, along_y);
+                                }
+                            }
+                        }
+                    }
+                }
+                if children.is_empty() {
+                    nodes.clear();
+                    break;
+                }
+                children.sort_by(|a, b| a.guide.total_cmp(&b.guide));
+                let mut seen: HashSet<(u64, Front)> = HashSet::new();
+                let mut next: Vec<Node> = Vec::new();
+                for child in children {
+                    if next.len() == beam {
+                        whole = false;
+                        break;
+                    }
+                    if !seen.insert((child.hash, child.front)) {
+                        continue;
+                    }
+                    let parent = &nodes[child.parent];
+                    let mut left = parent.left.clone();
+                    left[child.step.kind] -= 1;
+                    let area = parent.area + areas[child.step.kind];
+                    steps.push(child.step);
+                    next.push(Node { step: steps.len() - 1, front: child.front, left, hash: child.hash, area });
+                }
+                nodes = next;
+                if spent >= budget {
+                    return None;
+                }
+            }
+            if let Some(node) = nodes.first() {
+                return Some((layouts(kinds, k, &steps, node.step), spent));
+            }
+            // Every node seen: no such plan of strips.
+            if whole {
+                return None;
+            }
+        }
+        beam *= 2;
+    }
+    None
+}
+
+/// Whether a piece left goes on the front's sheet.
+fn fits(f: &Front, kinds: &[Kind], left: &[u32], (length, width): (Length, Length), k: Length, piles: bool) -> bool {
+    let (along, across) = if f.along_y { (length, width) } else { (width, length) };
+    kinds.iter().enumerate().filter(|&(kind, _)| left[kind] > 0).any(|(kind, spec)| {
+        spec.orientations().any(|turned| {
+            let (la, lc) = in_strip(spec, turned, f.along_y);
+            let (la, lc) = (la + k, lc + k);
+            let piled = piles && (la < f.last_width || (la == f.last_width && kind >= f.last)) && f.strip + f.pile + lc <= across;
+            piled || (f.stack + f.width + la <= along && f.strip + lc <= across) || (la <= along && f.strip + f.depth + lc <= across)
+        })
+    })
+}
+
+/// The sheets' layouts, from the steps up to `last`.
+fn layouts(kinds: &[Kind], k: Length, steps: &[Step], mut last: usize) -> Vec<Layout> {
+    let mut path = Vec::new();
+    while last != usize::MAX {
+        path.push(steps[last]);
+        last = steps[last].parent;
+    }
+    let mut layouts: Vec<Layout> = Vec::new();
+    for step in path.into_iter().rev() {
+        let width = in_strip(&kinds[step.kind], step.turned, step.along_y).0;
+        if step.begins == Begins::Sheet {
+            layouts.push(Layout { along_y: step.along_y, strips: Vec::new(), rest: None });
+        }
+        let layout = layouts.last_mut().expect("a sheet begun");
+        if matches!(step.begins, Begins::Sheet | Begins::Strip) {
+            layout.strips.push(Strip { depth: 0, stacks: Vec::new(), tail: None });
+        }
+        let strip = layout.strips.last_mut().expect("a strip begun");
+        if step.begins != Begins::Nothing {
+            strip.stacks.push(Stack { width, piles: Vec::new(), under: None, beside: Vec::new() });
+        }
+        let stack = strip.stacks.last_mut().expect("a stack begun");
+        stack.piles.push(Pile { kind: step.kind, turned: step.turned, count: 1 });
+        let pile: Length = stack.piles.iter().map(|p| in_strip(&kinds[p.kind], p.turned, step.along_y).1 + k).sum();
+        strip.depth = strip.depth.max(pile - k);
+    }
+    layouts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sheet::{SheetItem, SheetStock, check};
+
+    #[test]
+    fn strips_of_stacks_fill_a_sheet() {
+        // Two strips of 60 and 36 across 100, the kerf of 4 between them: 60 × 60 beside two
+        // 36 × 28 piled, and 100 × 36. No waste but the kerfs.
+        let instance = SheetInstance {
+            stock: vec![SheetStock::format(100, 100)],
+            kerf: 4,
+            trim: 0,
+            stages: Some(3),
+            first_cuts: FirstCuts::AcrossWidth,
+            keep: None,
+            items: vec![
+                SheetItem { length: 60, width: 60, copies: 1, rotate: false },
+                SheetItem { length: 36, width: 28, copies: 2, rotate: false },
+                SheetItem { length: 100, width: 36, copies: 1, rotate: false },
+            ],
+        };
+        let plan = on_sheets(&instance, 1, 100_000).expect("one sheet holds them");
+        assert_eq!(plan.sheets.len(), 1);
+        assert_eq!(check(&instance, &plan), Ok(()));
+    }
+
+    #[test]
+    fn random_plans_are_valid() {
+        let mut rng = Rng(13);
+        let mut found = 0;
+        for round in 0..200 {
+            let (length, width, trim) = (rng.range(40, 100), rng.range(40, 100), rng.range(0, 3));
+            let items = (0..rng.range(1, 8))
+                .map(|_| SheetItem {
+                    length: rng.range(1, length - 2 * trim),
+                    width: rng.range(1, width - 2 * trim),
+                    copies: rng.range(1, 3) as u32,
+                    rotate: rng.range(0, 1) == 1,
+                })
+                .collect();
+            let instance = SheetInstance {
+                stock: vec![SheetStock::format(length, width)],
+                kerf: rng.range(0, 4),
+                trim,
+                stages: [Some(2), Some(3), None][round % 3],
+                first_cuts: [FirstCuts::Any, FirstCuts::AcrossLength, FirstCuts::AcrossWidth][round / 3 % 3],
+                keep: None,
+                items,
+            };
+            let sheets = instance.number_of_pieces();
+            if let Some(plan) = on_sheets(&instance, sheets, 20_000) {
+                assert_eq!(check(&instance, &plan), Ok(()));
+                assert!(plan.sheets.len() as u64 <= sheets);
+                found += 1;
+            }
+        }
+        assert!(found > 100, "{found} plans found");
+    }
+}
