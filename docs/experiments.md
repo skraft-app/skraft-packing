@@ -62,7 +62,7 @@ time ×5-10; alone it never beat the greedy, even at 200 M children (Class_02 40
 on one sheet, it finds 2). A real gain needs Fontan's structure (canonical stage-by-stage
 positions, dominance, his guide), not a generic beam. Branch `attempt/tree-search`.
 
-## 2026-11-30 — Workshop criteria (decision 0063) — kept
+## 2026-11-30 — Workshop criteria (decision 0002) — kept
 
 Cut tree and one trim (0521174): UO 442, UR 460 at the best known (the free nodes' order
 changed the ties); ~5-25 % more CPU than placements. Stages 2/3/unlimited, first cuts, recut

@@ -8,7 +8,7 @@ code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/s
 How lengths are laid on bars and parts on sheets, and how far the plans are from the best
 known ones. The solvers are written for [Skraft](https://github.com/skraft-app/skraft), their
 first user, and measured against the literature and real cut lists.
-Decision record: [Cutting plans: our own solver](../decisions/0062-cutting-plans-our-own-solver-measured-against-packingsolver.md).
+Decision record: [Cutting plans: our own solver](../decisions/0001-our-own-solver-measured-against-packingsolver.md).
 What was tried, kept or dropped, with its measures: [the experiments](../experiments.md).
 
 ## The crate
@@ -22,7 +22,7 @@ never reads the document.
 - **Each problem has an instance, a plan, a lower bound, a checker and a solver.**
   `validate` refuses an instance that has no plan: a size that is not positive, or an item
   that fits no bar or sheet (`PackingError`).
-- **The stock** ([0063](../decisions/0063-cutting-plans-workshop-criteria.md)): several bars or
+- **The stock** ([0002](../decisions/0002-workshop-criteria.md)): several bars or
   sheets (`LinearStock`, `SheetStock`), formats and offcuts. Each has its sizes, its copies
   (`None`: as many as needed) and its cost (`Cost = i64`, in the caller's unit). Without a cost,
   a format costs its length or area and an offcut nothing. **The solvers minimise the plan's
@@ -40,7 +40,7 @@ never reads the document.
   or a sheet tree's offcut leaf. `kept_offcuts` lists a plan's. A workshop's cut list keeps
   every offcut, `Some((0, 0))`, so that at equal cost the largest is as large as can be, as
   OpenCutList's « bin packing with leftovers »; `None` counts sheets alone, as the literature
-  (decision 0063, amended). **At equal cost only**, a plan
+  (decision 0002, amended). **At equal cost only**, a plan
   is better when the sum of its kept offcuts' lengths or areas squared is larger: the waste
   gathered in few, large offcuts. A kept offcut never makes a plan dearer. With offcuts to
   keep, the searches do not stop at the cost bound, since a plan at the bound may still keep

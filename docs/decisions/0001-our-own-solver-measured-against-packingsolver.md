@@ -2,6 +2,7 @@
 
 - Status: proposed (2026-11-30; step 1 started: solvers, checker, bench — it decides whether the rest is)
 - Design: [Cutting plans](../model/packing.md)
+- Imported from Skraft's decision 0062 on 2026-12-01, when the solvers got their repository
 
 ## Context
 
@@ -54,7 +55,7 @@ not only material.
   and the rest solved again; one sheet solved again alone. That is where Skraft can do better
   than OpenCutList rather than the same.
 - **One toolchain, both platforms**: the solver runs off the UI thread natively and in a web
-  worker, as the kernel does ([0001](0001-asynchronous-kernel.md)); no Emscripten, no COOP/COEP,
+  worker, as the kernel does ([Skraft's 0001](https://github.com/skraft-app/skraft/blob/main/docs/decisions/0001-asynchronous-kernel.md)); no Emscripten, no COOP/COEP,
   no binary to sign.
 
 **The methods, from the literature**:

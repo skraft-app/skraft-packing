@@ -1,5 +1,5 @@
 //! Lengths cut from bars: the one-dimensional cutting stock problem, from several stocks at a
-//! cost (docs/model/packing.md#lengths, decision 0063).
+//! cost (docs/model/packing.md#lengths, decision 0002).
 //!
 //! The kerf is handled by a classic transformation: every piece takes its length plus the
 //! kerf, and the bar its usable length plus the kerf (its last piece needs no cut after it).
@@ -24,7 +24,7 @@ pub struct LinearInstance {
     /// What is cut off each end of a bar before its pieces, the cut's kerf included.
     pub trim: Length,
     /// The shortest offcut worth keeping: at equal cost, the plan whose kept offcuts are
-    /// longest is preferred (decision 0063).
+    /// longest is preferred (decision 0002).
     pub keep: Option<Length>,
     pub items: Vec<LinearItem>,
 }

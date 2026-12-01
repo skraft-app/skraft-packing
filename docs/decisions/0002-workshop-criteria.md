@@ -1,13 +1,14 @@
 # Cutting plans: a cut tree, stages, stock at a cost, offcuts kept
 
 - Status: accepted (2026-11-30; built: cut tree, trims, stages, stock at a cost, offcuts kept;
-  amended 2026-12-01: the far trims, every offcut kept by default, prices from 0064)
+  amended 2026-12-01: the far trims, every offcut kept by default, prices from Skraft's 0064)
 - Design: [Cutting plans](../model/packing.md)
-- Follows [0062](0062-cutting-plans-our-own-solver-measured-against-packingsolver.md)
+- Follows [0001](0001-our-own-solver-measured-against-packingsolver.md)
+- Imported from Skraft's decision 0063 on 2026-12-01, when the solvers got their repository
 
 ## Context
 
-The solvers of [0062](0062-cutting-plans-our-own-solver-measured-against-packingsolver.md)
+The solvers of [0001](0001-our-own-solver-measured-against-packingsolver.md)
 answer the literature's question: as few bins of one size as possible, unlimited. A workshop
 asks more. It has several stock sizes and offcuts on its shelves, each at a price. It trims the
 edges of a panel before cutting it. Its saw cuts in a given number of stages. It reads the plan

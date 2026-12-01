@@ -3,7 +3,7 @@
 //!
 //! `x` runs along the sheet's length, `y` along its width. A part may be turned a quarter turn
 //! when its grain allows it (`SheetItem::rotate`). A plan is each sheet's cut tree
-//! (decision 0063): the placements follow from it.
+//! (decision 0002): the placements follow from it.
 
 mod bound;
 mod last;
@@ -28,7 +28,7 @@ pub struct SheetInstance {
     /// Which way the first stage's cuts run.
     pub first_cuts: FirstCuts,
     /// The smallest offcut worth keeping, its length and width either way: at equal cost, the
-    /// plan whose kept offcuts are largest is preferred (decision 0063). A workshop's cut list
+    /// plan whose kept offcuts are largest is preferred (decision 0002). A workshop's cut list
     /// keeps every offcut, `Some((0, 0))`, so that the largest is made as large as can be;
     /// `None` counts the sheets alone, as the literature does.
     pub keep: Option<(Length, Length)>,
@@ -62,7 +62,7 @@ impl SheetStock {
     }
 }
 
-/// Which way the first stage's cuts run (decision 0063).
+/// Which way the first stage's cuts run (decision 0002).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FirstCuts {
     /// Either way.
@@ -354,7 +354,7 @@ impl SheetInstance {
         self.keep.is_some_and(|(l, w)| (o.length >= l && o.width >= w) || (o.length >= w && o.width >= l))
     }
 
-    /// The value of a sheet's kept offcuts: the sum of their areas squared (decision 0063).
+    /// The value of a sheet's kept offcuts: the sum of their areas squared (decision 0002).
     fn kept(&self, sheet: &Sheet) -> i128 {
         let mut value = 0i128;
         if self.keep.is_some() {

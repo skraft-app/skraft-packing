@@ -57,7 +57,7 @@ impl Stocks {
         self.capacity[bar.stock] - bar.fill(lengths) - self.kerf
     }
 
-    /// The value of the offcuts kept: the sum of their lengths squared (decision 0063).
+    /// The value of the offcuts kept: the sum of their lengths squared (decision 0002).
     pub fn kept(&self, bars: &[Bar], lengths: &[Length]) -> i128 {
         let Some(keep) = self.keep else { return 0 };
         bars.iter().map(|bar| self.offcut(bar, lengths)).filter(|&o| o >= keep).map(|o| o as i128 * o as i128).sum()

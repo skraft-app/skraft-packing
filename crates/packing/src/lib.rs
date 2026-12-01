@@ -14,7 +14,7 @@ pub mod sheet;
 /// A length, in the caller's unit.
 pub type Length = i64;
 
-/// A price, in the caller's unit: by default a stock's length or area (decision 0063).
+/// A price, in the caller's unit: by default a stock's length or area (decision 0002).
 pub type Cost = i64;
 
 /// Why an instance has no plan, or why a plan is not one of its instance.
