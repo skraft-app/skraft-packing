@@ -6,6 +6,7 @@
 
 mod bound;
 mod ruin;
+mod tree;
 
 use crate::{Length, PackingError};
 
@@ -259,12 +260,14 @@ pub struct SheetSettings {
     /// Attempts in a row without progress — neither a sheet fewer nor the least filled sheet
     /// emptier — after which the search stops.
     pub stall: u32,
+    /// Children the tree search may score, all its rounds together.
+    pub tree_budget: u64,
     pub seed: u64,
 }
 
 impl Default for SheetSettings {
     fn default() -> Self {
-        SheetSettings { budget: 5_000_000, stall: 10_000, seed: 0x5eed }
+        SheetSettings { budget: 5_000_000, stall: 10_000, tree_budget: 20_000_000, seed: 0x5eed }
     }
 }
 
@@ -281,7 +284,11 @@ pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<
     if greedy.sheets.len() as u64 <= bound {
         return Ok(greedy);
     }
-    Ok(ruin::ruin_and_recreate(instance, greedy, settings, bound))
+    let plan = ruin::ruin_and_recreate(instance, greedy, settings, bound);
+    if plan.sheets.len() as u64 <= bound {
+        return Ok(plan);
+    }
+    Ok(tree::tree_search(instance, settings, bound, plan.sheets.len()).unwrap_or(plan))
 }
 
 /// The best plan of the greedy over every order, choice and split: the fewest sheets, then the
