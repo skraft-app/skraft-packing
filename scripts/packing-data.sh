@@ -54,7 +54,8 @@ curl -sSfL -o "$work/onedimensional.tar.xz" "$archive"
 echo "$archive_sha  $work/onedimensional.tar.xz" | shasum -a 256 -c --quiet
 tar -xJf "$work/onedimensional.tar.xz" -C "$work"
 
-rm -rf "$out"
+# Its own folders only: ocl/ holds the cut lists scripts/packing-ocl.sh harvested.
+rm -rf "$out/rectangle" "$out/onedimensional"
 mkdir -p "$out"
 mv "$work/repo/data/rectangle" "$out/rectangle"
 mv "$work/onedimensional" "$out/onedimensional"
