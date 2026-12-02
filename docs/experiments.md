@@ -22,7 +22,7 @@ What is left to do, with where it stands; an entry below says how it came to sta
   each with its decision before its solver ([0001](decisions/0001-our-own-solver-measured-against-packingsolver.md)'s
   step 3: « Imbriqué » on `jagua-rs` / `sparrow` until its decision says otherwise); Skraft
   offers a type only once its solver exists. « Rectangle »: [0003](decisions/0003-rectangle-guillotine-plans-first.md),
-  proposed: the guillotine plans, given as placements, meet 0001's thresholds on 185 real lists
+  accepted: the guillotine plans, given as placements, meet 0001's thresholds on 185 real lists
   laid freely (182 at OpenCutList's cost; the offcuts, step 2, not measured yet). The search
   laying parts freely, for both (a skyline after PackingSolver's, extended to trapezoids, or
   `jagua-rs` / Sparrow), is 0004's, to decide by measure on nesting cut lists harvested from

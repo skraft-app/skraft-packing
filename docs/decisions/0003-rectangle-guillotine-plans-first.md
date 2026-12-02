@@ -1,7 +1,8 @@
 # Rectangle: guillotine plans first, the search left to the nesting's measure
 
-- Status: proposed (2026-12-02)
-- Design: [Cutting plans](../model/packing.md), once built
+- Status: accepted (2026-12-02: step 1 met 0001's thresholds on the real cut lists laid freely, 182
+  of 185 at OpenCutList's cost); proposed 2026-12-02
+- Design: [Cutting plans, free placement](../model/packing.md#free-placement)
 - Follows [0001](0001-our-own-solver-measured-against-packingsolver.md), its step 3
 
 ## Context
