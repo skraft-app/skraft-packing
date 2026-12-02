@@ -21,8 +21,11 @@ What is left to do, with where it stands; an entry below says how it came to sta
   outlines nested, turned and mirrored as allowed. Here beside the bars' and the guillotine's,
   each with its decision before its solver ([0001](decisions/0001-our-own-solver-measured-against-packingsolver.md)'s
   step 3: « Imbriqué » on `jagua-rs` / `sparrow` until its decision says otherwise); Skraft
-  offers a type only once its solver exists.
-  « Imbriqué » also needs the parts' outlines from Skraft. The largest open work.
+  offers a type only once its solver exists. « Rectangle »: [0003](decisions/0003-rectangle-guillotine-plans-first.md),
+  proposed: the guillotine plans, given as placements. The search laying parts freely, for both
+  (a skyline after PackingSolver's, extended to trapezoids, or `jagua-rs` / Sparrow), is 0004's,
+  to decide by measure on nesting cut lists harvested from OpenCutList as `irregular`.
+  « Imbriqué » in Skraft also needs the parts' outlines from it. The largest open work.
 - **Dense sheets**: the search over strips (`sheet/strips.rs`) takes one sheet fewer where it
   can; one real cut list of 210 still takes one too many (92 % full in OpenCutList's plan). At as
   many sheets, the waste is gathered on the last one, but the largest offcut is still smaller
