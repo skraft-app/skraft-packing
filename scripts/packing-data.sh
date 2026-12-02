@@ -8,7 +8,8 @@
 #                     archive, its SHA-256 checked) and Gschwind's best known values
 #   rectangle/        sheets: Berkey and Wang, Martello and Vigo, with the best known values
 #                     of guillotine bin packing, turned (UR, 3NHR) or not (UO, 3NHO), in
-#                     unlimited stages (U) or three (3N); Cintra et al.'s, several formats
+#                     unlimited stages (U) or three (3N), and of free placement, turned or
+#                     not (no guillotine: « Rectangle »); Cintra et al.'s, several formats
 #                     at a cost in two stages, with the best known costs (2NHO, 2NHR);
 #                     and with many copies per kind, in three homogeneous stages (3HAO,
 #                     3HVO: Cintra et al., Alvarez-Valdés et al., Imahori et al., others)
@@ -34,6 +35,7 @@ git -C "$work/repo" sparse-checkout set --no-cone \
   /data/rectangle/berkey1987/ /data/rectangle/martello1998/ \
   /data/rectangle/data_bin_packing_uo.csv /data/rectangle/data_bin_packing_ur.csv \
   /data/rectangle/data_bin_packing_3nho.csv /data/rectangle/data_bin_packing_3nhr.csv \
+  /data/rectangle/data_bin_packing_oriented.csv /data/rectangle/data_bin_packing_rotation.csv \
   /data/rectangle/cintra2008/ \
   /data/rectangle/data_variable_sized_bin_packing_2nho_cintra2008.csv \
   /data/rectangle/data_variable_sized_bin_packing_2nhr_cintra2008.csv \

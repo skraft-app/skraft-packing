@@ -22,6 +22,9 @@ else
   mine = ocl::DimensionUtils.dxd_to_ifloats(settings[:std_bin_2d_sizes]).split(separator)
   settings[:std_bin_2d_sizes] = (std & mine).join(separator) if settings[:std_bin_2d_sizes].to_s.strip.match(/^0+\s*x\s*0+$/).nil?
   settings[:std_bin_2d_sizes] = std[0].to_s if settings[:std_bin_2d_sizes].to_s.strip.empty? && !std.empty?
+  # A problem type forced by the harvest (`--rectangle`), else the model's own.
+  problem = '__PROBLEM__'
+  settings[:problem_type] = problem unless problem.empty?
 end
 keys = ocl::CutlistPackingWorker.instance_method(:initialize).parameters.map { |_, k| k }
 settings = settings.select { |k, _| keys.include?(k) }

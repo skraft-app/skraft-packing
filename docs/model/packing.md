@@ -325,6 +325,7 @@ and on real cut lists, and says, set by set, how far their plans are from the re
 ```sh
 scripts/packing-data.sh                      # once: the instances, in target/packing-data
 scripts/packing-ocl.sh                       # per SketchUp model: its cut lists, in …/ocl
+scripts/packing-ocl.sh --rectangle           # its sheet goods laid freely, in …/ocl-rectangle
 cargo build --workspace
 target/debug/skraft-packing-bench            # every set; or some: sheet-ur linear-scholl-1
 ```
@@ -337,21 +338,23 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   first stage's cuts either way or across the length, whose best known values are for stacks
   of one kind — homogeneous: PackingSolver's 3HAO and 3HVO, from Cintra et al., Imahori et
   al., Alvarez-Valdés et al. and others —, so a plan may beat them; the same sets run in unlimited stages, `sheet-u-*`, against the
-  same values) and its one-dimensional archive, whose SHA-256 is checked (Falkenauer, Scholl,
+  same values; and Berkey and Wang's, Martello and Vigo's laid freely, oriented or turned, with
+  their best known values without guillotine: `rectangle-o`, `rectangle-r`) and its one-dimensional archive, whose SHA-256 is checked (Falkenauer, Scholl,
   Schwerin, Wäscher, Gschwind). They are not stored in Skraft's repository.
 - **The reference** of an instance is its best known value when the literature gives one: the
   sheet sets and Gschwind's. Otherwise it is the solver's lower bound, and the gap is then an
   upper estimate of the true one. **Why** best known values rather than PackingSolver's
   results: on these sets they are at least as good as PackingSolver's, and they cost no C++
   build. PackingSolver itself is the reference for real cut lists, which have no known best.
-- **Real cut lists** (`ocl-sheets`, `ocl-bars`; `apps/packing-bench/src/ocl.rs`):
+- **Real cut lists** (`ocl-sheets`, `ocl-bars`, `ocl-rectangle`; `apps/packing-bench/src/ocl.rs`):
   `scripts/packing-ocl.sh` packs each group of sheet goods or dimensional lumber of the model
   open in SketchUp with OpenCutList's own worker and the model's own packing settings, through
   the Claude Bridge developer extension, and keeps the input OpenCutList gave PackingSolver,
   untouched, with the bins of each type it used and its time. The files hold sizes, counts,
   stocks and settings only, named after a hash of the model's path, and stay in
-  `target/packing-data/ocl`, out of the repository. The bench reads PackingSolver's input as
-  PackingSolver does (inches times the truncation factor, 254 in a metric model: tenths of a
+  `target/packing-data/ocl`, out of the repository. With `--rectangle`, the sheet goods alone,
+  packed as `rectangle` whatever the model's settings, in `target/packing-data/ocl-rectangle`.
+  The bench reads PackingSolver's input as PackingSolver does (inches times the truncation factor, 254 in a metric model: tenths of a
   millimetre) and measures plans by their cost, each sheet's price where OpenCutList has one,
   else its area; pieces no stock holds are left out, as OpenCutList leaves them unplaced.
   **Why** OpenCutList's worker rather than a cut list export: the instance is then exactly

@@ -23,13 +23,14 @@ use std::time::Instant;
 
 use serde_json::Value;
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearStock};
+use skraft_packing::rectangle::{self, RectangleInstance};
 use skraft_packing::sheet::{self, FirstCuts, SheetInstance, SheetItem, SheetStock};
 use skraft_packing::{Cost, Length};
 
 use crate::{Options, Run};
 
-/// The cut lists of `dir` for sheets (`sheets`) or for bars, run and measured against OCL.
-pub fn run(dir: &Path, sheets: bool, options: &Options) -> Result<Vec<Run>, String> {
+/// The cut lists of `dir` of one of PackingSolver's problem types, run and measured against OCL.
+pub fn run(dir: &Path, problem: &str, options: &Options) -> Result<Vec<Run>, String> {
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
@@ -52,11 +53,13 @@ pub fn run(dir: &Path, sheets: bool, options: &Options) -> Result<Vec<Run>, Stri
     let halves = distinct(&keys);
     let chosen = lists.into_iter().zip(halves).filter(|(_, half)| half.is_some_and(|h| options.split.is_none_or(|s| h == s)));
     for ((name, json), _) in chosen {
-        let problem = json["input"]["problem_type"].as_str().unwrap_or_default();
-        let (run, compared) = match (problem, sheets) {
-            ("rectangleguillotine", true) => run_sheets(&name, &json, options)?,
-            ("onedimensional", false) => (run_bars(&name, &json, options)?, None),
-            _ => continue,
+        if json["input"]["problem_type"].as_str() != Some(problem) {
+            continue;
+        }
+        let (run, compared) = match problem {
+            "rectangleguillotine" => run_sheets(&name, &json, options)?,
+            "rectangle" => (run_rectangle(&name, &json, options)?, None),
+            _ => (run_bars(&name, &json, options)?, None),
         };
         if let Some((ours, ocl)) = compared {
             workshop.push((name.clone(), ours, ocl));
@@ -297,6 +300,60 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
         costed: true,
     };
     Ok((run, compared))
+}
+
+/// A sheet cut list laid freely: PackingSolver's `rectangle`, the margin and the spacing as
+/// OpenCutList gives them (`fake_trimming`, `fake_spacing`, docs/model/packing.md#free-placement).
+fn run_rectangle(name: &str, json: &Value, options: &Options) -> Result<Run, String> {
+    let units = Units::of(json);
+    let instance = &json["input"]["instance"];
+    let parameters = &instance["parameters"];
+    let bins = instance["bin_types"].as_array().ok_or_else(|| format!("{name}: no bin types"))?;
+    let stock: Vec<SheetStock> = bins
+        .iter()
+        .map(|b| SheetStock {
+            copies: copies(&b["copies"]),
+            cost: price(&b["cost"]),
+            ..SheetStock::format(units.length(&b["width"]), units.length(&b["height"]))
+        })
+        .collect();
+    let margin = units.length(&parameters["fake_trimming"]);
+    let items = instance["item_types"]
+        .as_array()
+        .ok_or_else(|| format!("{name}: no item types"))?
+        .iter()
+        .map(|i| SheetItem {
+            length: units.length(&i["width"]),
+            width: units.length(&i["height"]),
+            copies: i["copies"].as_u64().unwrap_or(1) as u32,
+            rotate: !i["oriented"].as_bool().unwrap_or(false),
+        })
+        .collect();
+    let (items, out) = placeable(
+        items,
+        |item: &SheetItem| {
+            stock.iter().any(|s| {
+                let (l, w) = (s.length - 2 * margin, s.width - 2 * margin);
+                (item.length <= l && item.width <= w) || (item.rotate && item.width <= l && item.length <= w)
+            })
+        },
+        |item| item.copies,
+    );
+    unplaced(name, json, out)?;
+    let inst = RectangleInstance { stock, spacing: units.length(&parameters["fake_spacing"]), margin, keep: Some((0, 0)), items };
+    let costs: Vec<Cost> = inst.stock.iter().map(|s| s.cost()).collect();
+    let start = Instant::now();
+    let plan = rectangle::solve_with(&inst, &options.sheet).map_err(|e| format!("{name}: {e:?}"))?;
+    let millis = start.elapsed().as_secs_f64() * 1e3;
+    rectangle::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
+    Ok(Run {
+        instance: name.to_owned(),
+        best_known: Some(ocl_cost(json, &costs).map_err(|e| format!("{name}: {e}"))?),
+        bound: rectangle::cost_bound(&inst) as u64,
+        ours: inst.cost(&plan) as u64,
+        millis,
+        costed: true,
+    })
 }
 
 fn run_bars(name: &str, json: &Value, options: &Options) -> Result<Run, String> {

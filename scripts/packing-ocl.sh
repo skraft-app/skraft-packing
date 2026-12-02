@@ -6,6 +6,9 @@
 #
 #   scripts/packing-ocl.sh                  # the model open in SketchUp
 #   scripts/packing-ocl.sh a.skp b.skp …    # each opened in turn, then closed unsaved
+#   scripts/packing-ocl.sh --rectangle …    # its sheet goods only, packed as « Rectangle »
+#                                           # (parts laid freely, decision 0003), written to
+#                                           # target/packing-data/ocl-rectangle
 #
 # SketchUp must run with OpenCutList installed and the Claude Bridge extension started (a
 # developer's tool).
@@ -17,6 +20,13 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 here="$root/scripts/packing-ocl"
 out="$root/target/packing-data/ocl"
+# The problem type forced on every group, else the model's own settings.
+problem=''
+if [ "${1:-}" = --rectangle ]; then
+  shift
+  problem=rectangle
+  out="$root/target/packing-data/ocl-rectangle"
+fi
 bridge=http://127.0.0.1:7857
 sketchup="$(ps -axo comm= | grep -m1 'SketchUp.app/Contents/MacOS/SketchUp$' | sed 's|/Contents/MacOS/SketchUp$||' || true)"
 work="$(mktemp -d)"
@@ -42,7 +52,8 @@ mkdir -p "$out"
 
 # Harvests the active model's groups.
 harvest() {
-  listing="$(eval_rb "$here/groups.rb")"
+  sed "s/__SHEETS_ONLY__/$([ -n "$problem" ] && echo true || echo false)/" "$here/groups.rb" > "$work/groups.rb"
+  listing="$(eval_rb "$work/groups.rb")"
   model="$(echo "$listing" | field model | tr -d '"')"
   groups="$(echo "$listing" | field groups | python3 -I -c 'import json,sys; print(" ".join(json.load(sys.stdin) or []))')"
   [ -n "$model" ] && [ "$model" != "null" ] || { echo "  listing failed: $listing" >&2; return 1; }
@@ -50,7 +61,7 @@ harvest() {
   for group in $groups; do
     n=$((n + 1))
     file="$out/$model-$n.json"
-    sed "s/__GROUP__/$group/" "$here/start.rb" > "$work/start.rb"
+    sed "s/__GROUP__/$group/; s/__PROBLEM__/$problem/" "$here/start.rb" > "$work/start.rb"
     sed "s|__OUT__|$file|" "$here/poll.rb" > "$work/poll.rb"
     echo "$model-$n: $(eval_rb "$work/start.rb" | field || echo 'bridge error')"
     while :; do

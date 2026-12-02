@@ -30,6 +30,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings, LinearStock};
+use skraft_packing::rectangle::{self, RectangleInstance};
 use skraft_packing::sheet::{self, FirstCuts, SheetInstance, SheetItem, SheetSettings, SheetStock};
 
 /// A set of instances: a folder of PackingSolver's data, or a list of them with their best
@@ -43,9 +44,9 @@ struct Set {
 #[derive(Clone, Copy)]
 enum Kind {
     Linear,
-    /// Real cut lists from OpenCutList, for sheets or for bars (`ocl.rs`).
+    /// Real cut lists from OpenCutList of one of PackingSolver's problem types (`ocl.rs`).
     Ocl {
-        sheets: bool,
+        problem: &'static str,
     },
     /// Guillotine sheets, the parts turned or not, in so many stages (`None`: no limit) the
     /// first one way; `costed`: from every bin type the instance lists, at its cost, the plan's
@@ -55,6 +56,10 @@ enum Kind {
         stages: Option<u32>,
         first: FirstCuts,
         costed: bool,
+    },
+    /// Parts laid freely on sheets, turned or not (decision 0003).
+    Rectangle {
+        rotate: bool,
     },
 }
 
@@ -85,6 +90,10 @@ const SETS: &[Set] = &[
         kind: Kind::Sheet { rotate: true, stages: None, first: FirstCuts::Any, costed: false },
         source: Source::Listed("rectangle/data_bin_packing_ur.csv"),
     },
+    // The same instances laid freely, no guillotine: PackingSolver's best known values of
+    // `rectangle`, turned or not.
+    Set { name: "rectangle-o", kind: Kind::Rectangle { rotate: false }, source: Source::Listed("rectangle/data_bin_packing_oriented.csv") },
+    Set { name: "rectangle-r", kind: Kind::Rectangle { rotate: true }, source: Source::Listed("rectangle/data_bin_packing_rotation.csv") },
     // Three stages, a recut allowed, the first stage's cuts across the width (PackingSolver's
     // 3NHO and 3NHR).
     Set {
@@ -155,8 +164,10 @@ const SETS: &[Set] = &[
         source: Source::Listed("rectangle/data_bin_packing_3hvo_others.csv"),
     },
     // Real cut lists, harvested from SketchUp models with OpenCutList (none: nothing to run).
-    Set { name: "ocl-sheets", kind: Kind::Ocl { sheets: true }, source: Source::Folder("ocl") },
-    Set { name: "ocl-bars", kind: Kind::Ocl { sheets: false }, source: Source::Folder("ocl") },
+    Set { name: "ocl-sheets", kind: Kind::Ocl { problem: "rectangleguillotine" }, source: Source::Folder("ocl") },
+    Set { name: "ocl-bars", kind: Kind::Ocl { problem: "onedimensional" }, source: Source::Folder("ocl") },
+    // The sheet cut lists harvested again as « Rectangle » (`scripts/packing-ocl.sh --rectangle`).
+    Set { name: "ocl-rectangle", kind: Kind::Ocl { problem: "rectangle" }, source: Source::Folder("ocl-rectangle") },
 ];
 
 /// What the options change: how many instances per set, the solvers' settings.
@@ -388,8 +399,8 @@ fn print_summary(name: &str, runs: &[Run]) {
 }
 
 fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String> {
-    if let (Kind::Ocl { sheets }, Source::Folder(folder)) = (set.kind, &set.source) {
-        return ocl::run(&data.join(folder), sheets, options);
+    if let (Kind::Ocl { problem }, Source::Folder(folder)) = (set.kind, &set.source) {
+        return ocl::run(&data.join(folder), problem, options);
     }
     let instances: Vec<(String, PathBuf, Option<u64>)> = match set.source {
         Source::Folder(folder) => {
@@ -413,6 +424,9 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     let best = row.get("Best known solution value").and_then(|v| v.parse::<f64>().ok()).map(|v| v.ceil() as u64);
                     (instance.clone(), dir.join(&instance), best)
                 })
+                // A row naming no instance is not one: a total, a class's mean (the end of
+                // `data_bin_packing_oriented.csv`).
+                .filter(|(_, base, _)| !base.as_os_str().is_empty() && with_suffix(base, "_items.csv").is_file())
                 .collect()
         }
     };
@@ -442,6 +456,30 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                 Run { instance, best_known, bound: linear::lower_bound(&inst), ours: plan.bars.len() as u64, millis, costed: false }
             }
             Kind::Ocl { .. } => unreachable!("run by ocl::run"),
+            Kind::Rectangle { rotate } => {
+                let inst = RectangleInstance {
+                    stock: vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)],
+                    spacing: 0,
+                    margin: 0,
+                    keep: None,
+                    items: items
+                        .iter()
+                        .map(|row| {
+                            Ok(SheetItem {
+                                length: field(row, "WIDTH", &instance)?,
+                                width: field(row, "HEIGHT", &instance)?,
+                                copies: copies(row),
+                                rotate,
+                            })
+                        })
+                        .collect::<Result<_, String>>()?,
+                };
+                let start = Instant::now();
+                let plan = rectangle::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
+                let millis = start.elapsed().as_secs_f64() * 1e3;
+                rectangle::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
+                Run { instance, best_known, bound: rectangle::lower_bound(&inst), ours: plan.sheets.len() as u64, millis, costed: false }
+            }
             Kind::Sheet { rotate, stages, first, costed } => {
                 let stock = if costed {
                     bins.iter()
