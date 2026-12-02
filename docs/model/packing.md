@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/sheet/polish.rs, crates/packing/src/sheet/strips.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/sheet/polish.rs, crates/packing/src/sheet/strips.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, crates/packing/src/rectangle.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
 ---
 
 # Cutting plans
@@ -279,6 +279,24 @@ which is how the grain is respected.
     takes a sheet. It proves plans of few large pieces the others leave unproven (a real cut
     list of six such pieces: the others said five), and with them the search stops at once.
 
+### Free placement
+
+`rectangle` ([0003](../decisions/0003-rectangle-guillotine-plans-first.md)): parts laid freely
+on sheets and not cut through, as a CNC router or a laser does. `RectangleInstance` has the
+sheets' stock, a spacing, a margin, the offcuts to keep and the items (`SheetStock`,
+`SheetItem`); `RectanglePlan` is each sheet's stock and its placements (`Placement`), no cut
+tree. Two pieces are at least the spacing apart along `x` or along `y`, every piece at least
+the margin from the sheet's edges: what OpenCutList gives PackingSolver as `fake_spacing` and
+`fake_trimming` (each part grown by the spacing, the sheet shrunk by twice the margin and grown
+by the spacing).
+
+- **The plan is the guillotine's** (`RectangleInstance::guillotine`): the same stock, spacing,
+  margin and items, no limit of stages. **Why**: a guillotine plan is a free plan, and the best
+  known guillotine costs are the free ones on all but about 2 % of the literature's instances;
+  which search would lay parts freely is decided with the nesting's, by measure.
+- **The bounds are the guillotine's** (`lower_bound`, `cost_bound`): area, L2, the dual
+  feasible functions and the pieces no two of which share a sheet assume no guillotine.
+
 ### The checker
 
 `linear::check` accepts a plan only if it cuts each item exactly as many times as its copies,
@@ -291,6 +309,10 @@ copies of a stock than there are. `sheet::check` checks the copies too, then the
   offcut after it;
 - each piece is exactly its rectangle, turned only if its item may be;
 - each item is cut as many times as its copies.
+
+`rectangle::check` checks the copies, each piece within the margins and turned only if its item
+may be, and every two pieces of a sheet at least the spacing apart along `x` or along `y`, so
+that a layout no saw could cut is accepted.
 
 The tests run the solvers on random instances and check every plan, and every plan the bench
 makes is checked too.
