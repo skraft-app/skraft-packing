@@ -22,10 +22,12 @@ What is left to do, with where it stands; an entry below says how it came to sta
   each with its decision before its solver ([0001](decisions/0001-our-own-solver-measured-against-packingsolver.md)'s
   step 3: « Imbriqué » on `jagua-rs` / `sparrow` until its decision says otherwise); Skraft
   offers a type only once its solver exists. « Rectangle »: [0003](decisions/0003-rectangle-guillotine-plans-first.md),
-  proposed: the guillotine plans, given as placements. The search laying parts freely, for both
-  (a skyline after PackingSolver's, extended to trapezoids, or `jagua-rs` / Sparrow), is 0004's,
-  to decide by measure on nesting cut lists harvested from OpenCutList as `irregular`.
-  « Imbriqué » in Skraft also needs the parts' outlines from it. The largest open work.
+  proposed: the guillotine plans, given as placements, meet 0001's thresholds on 185 real lists
+  laid freely (182 at OpenCutList's cost; the offcuts, step 2, not measured yet). The search
+  laying parts freely, for both (a skyline after PackingSolver's, extended to trapezoids, or
+  `jagua-rs` / Sparrow), is 0004's, to decide by measure on nesting cut lists harvested from
+  OpenCutList as `irregular`. « Imbriqué » in Skraft also needs the parts' outlines from it. The
+  largest open work.
 - **Dense sheets**: the search over strips (`sheet/strips.rs`) takes one sheet fewer where it
   can; one real cut list of 210 still takes one too many (92 % full in OpenCutList's plan). At as
   many sheets, the waste is gathered on the last one, but the largest offcut is still smaller
@@ -389,3 +391,24 @@ UO 7.6 / 8.0 / 2.4, the real lists 4.3 / 4.5 / 1.7. Training, one run each: 2 to
 instructions, cycles 0 to −3 %. Neutral: every sheet set, both halves, two seeds, against
 3e64dc9: the same cost on all 2478 instances, the same workshop figures; CPU time, all four
 runs at once, 737 → 734 and 739 → 737 s.
+
+## 2026-12-02 — Rectangle: the guillotine plans as free ones — kept
+
+Decision 0003's step 1 (9c9adbe, c490b62): `rectangle` lays the guillotine solver's plans, no
+limit of stages, as placements, and checks them as free ones. Against PackingSolver's best known
+values without guillotine, Berkey and Wang, Martello and Vigo (seed 1, a loaded machine):
+`rectangle-o` 450 of 500 at the reference, 50 one sheet above; `rectangle-r` 459, 41; none two
+above. The bound reaches 404 and 407 of those values, against 396 and 397 of the guillotine's.
+
+The real sheet cut lists harvested again by OpenCutList as `rectangle`, from the 45 models that
+hold all the distinct sheet lists but backups and PackingSolver's bug models (196 files, 185
+distinct; 5 mm spacing and 15 mm margin in most): 182 at OpenCutList's cost, both seeds, 3 one
+sheet above, OpenCutList's plan at our bound on all three. Two are where free placement saves a
+sheet (OpenCutList's guillotine 5 and 11 sheets, its rectangle 4 and 10); the third is the one
+real list our guillotine misses already (92 % full). Of the 194 files matched to their guillotine
+twin, OpenCutList's rectangle takes as many sheets as its guillotine on 192, one fewer on 2.
+Mean 0.10 s, at most 1.36 s.
+
+[0001](decisions/0001-our-own-solver-measured-against-packingsolver.md)'s thresholds are met,
+narrowly: 98.4 % at PackingSolver's cost, never two above, under 2 s. Skraft can offer the type;
+a free search would win the two sheets left, the question of 0004.
