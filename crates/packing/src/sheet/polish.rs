@@ -145,6 +145,7 @@ mod tests {
             margin: 150,
             stages: Some(3),
             first_cuts: FirstCuts::Any,
+            skip_first_stage: false,
             keep: Some((0, 0)),
             items: vec![
                 SheetItem { length: 15680, width: 5100, copies: 1, rotate: false },

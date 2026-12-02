@@ -32,6 +32,11 @@ pub struct SheetInstance {
     pub stages: Option<u32>,
     /// Which way the first stage's cuts run.
     pub first_cuts: FirstCuts,
+    /// Whether a sheet may leave the first stage without a cut when `first_cuts` sets its way,
+    /// its first cuts then running the other way: the literature's convention, PackingSolver's.
+    /// Off, the first cuts run the way set, unless a piece spans the whole sheet across them —
+    /// no such cut could leave it whole (docs/model/packing.md#sheets).
+    pub skip_first_stage: bool,
     /// The smallest offcut worth keeping, its length and width either way: at equal cost, the
     /// plan whose kept offcuts are largest is preferred (decision 0002). A workshop's cut list
     /// keeps every offcut, `Some((0, 0))`, so that the largest is made as large as can be;
@@ -83,25 +88,12 @@ pub enum FirstCuts {
 }
 
 impl FirstCuts {
-    /// The stage a series of cuts at the root makes: 1 if the first stage runs its way, else 2,
-    /// the first stage then having no cut.
-    fn root_stage(self, along_x: bool) -> u32 {
+    /// Whether a series of cuts along `x` (or `y`) runs the way set.
+    fn allows(self, along_x: bool) -> bool {
         match self {
-            FirstCuts::Any => 1,
-            FirstCuts::AcrossLength => {
-                if along_x {
-                    1
-                } else {
-                    2
-                }
-            }
-            FirstCuts::AcrossWidth => {
-                if along_x {
-                    2
-                } else {
-                    1
-                }
-            }
+            FirstCuts::Any => true,
+            FirstCuts::AcrossLength => along_x,
+            FirstCuts::AcrossWidth => !along_x,
         }
     }
 }
@@ -677,18 +669,26 @@ impl SheetInstance {
         self.stages.unwrap_or(u32::MAX / 2)
     }
 
+    /// The stage a series of cuts along `x` (or `y`) at a sheet's root makes: 1 if the first
+    /// stage runs its way, else 2, the first stage then having no cut — allowed with
+    /// `skip_first_stage`, or when the series cuts off a piece (`frees`): spanning the whole sheet
+    /// across the series, it forbids any first cut. `None`: not allowed.
+    fn root_stage(&self, along_x: bool, frees: bool) -> Option<u32> {
+        if self.first_cuts.allows(along_x) {
+            Some(1)
+        } else if self.skip_first_stage || frees {
+            Some(2)
+        } else {
+            None
+        }
+    }
+
     /// The stage of a series of cuts along `x` (or `y`) in `slot`: on with the series that made
-    /// the slot if it runs the same way, else the next stage.
-    fn stage_in(&self, slot: Slot, along_x: bool) -> u32 {
+    /// the slot if it runs the same way, else the next stage; at the root, `root_stage`.
+    fn stage_in(&self, slot: Slot, along_x: bool, frees: bool) -> Option<u32> {
         match slot.series {
-            None => self.first_cuts.root_stage(along_x),
-            Some((way, stage)) => {
-                if way == along_x {
-                    stage
-                } else {
-                    stage + 1
-                }
-            }
+            None => self.root_stage(along_x, frees),
+            Some((way, stage)) => Some(if way == along_x { stage } else { stage + 1 }),
         }
     }
 
@@ -699,11 +699,13 @@ impl SheetInstance {
         // Across the length, the strip is cut along y first, then the piece along x.
         let (first_way, first_cuts) = if across_length { (false, w < rect.w) } else { (true, l < rect.l) };
         let second_cuts = if across_length { l < rect.l } else { w < rect.w };
-        let first = first_cuts.then(|| self.stage_in(slot, first_way));
-        let second = second_cuts.then(|| match first {
-            Some(stage) => stage + 1,
-            None => self.stage_in(slot, !first_way),
-        });
+        // A series frees the piece when no other cuts it off its part.
+        let first = if first_cuts { Some(self.stage_in(slot, first_way, !second_cuts)?) } else { None };
+        let second = match (second_cuts, first) {
+            (false, _) => None,
+            (true, Some(stage)) => Some(stage + 1),
+            (true, None) => Some(self.stage_in(slot, !first_way, true)?),
+        };
         let last = self.last_stage();
         if first.is_some_and(|s| s > last) || second.is_some_and(|s| s > last + 1) {
             return None;
@@ -1095,7 +1097,10 @@ fn check_cut(instance: &SheetInstance, cut: &Cut, series: Option<(bool, u32)>, b
         Content::Offcut => {}
         Content::Split { along_x, parts } => {
             let stage = match series {
-                None => instance.first_cuts.root_stage(*along_x),
+                None => {
+                    let frees = parts.iter().any(|p| matches!(p.content, Content::Piece { .. }));
+                    instance.root_stage(*along_x, frees).ok_or(PackingError::WrongFirstCuts { bin })?
+                }
                 Some((way, stage)) => {
                     if way == *along_x {
                         stage
@@ -1145,6 +1150,7 @@ mod tests {
             margin: 0,
             stages: None,
             first_cuts: FirstCuts::Any,
+            skip_first_stage: false,
             keep: None,
             items: items.iter().map(|&(length, width, copies, rotate)| SheetItem { length, width, copies, rotate }).collect(),
         }
@@ -1198,7 +1204,16 @@ mod tests {
     fn no_piece_takes_no_sheet() {
         for keep in [None, Some((0, 0))] {
             let stock = vec![SheetStock::format(1000, 500)];
-            let inst = SheetInstance { stock, spacing: 4, margin: 10, stages: None, first_cuts: FirstCuts::Any, keep, items: Vec::new() };
+            let inst = SheetInstance {
+                stock,
+                spacing: 4,
+                margin: 10,
+                stages: None,
+                first_cuts: FirstCuts::Any,
+                skip_first_stage: false,
+                keep,
+                items: Vec::new(),
+            };
             assert!(solve(&inst).unwrap().sheets.is_empty());
         }
     }
@@ -1310,9 +1325,64 @@ mod tests {
         check(&inst(None), &three).unwrap();
         // Two stages: the last split is a third stage, and not a recut (two pieces).
         assert_eq!(check(&inst(Some(2)), &three), Err(PackingError::TooManyStages { bin: 0 }));
-        // The first cuts across the length instead: every stage one later.
+        // The first cuts across the length instead: not the way of the root, which no piece
+        // spanning the sheet forces.
         let other_way = SheetInstance { first_cuts: FirstCuts::AcrossLength, ..inst(Some(3)) };
-        assert_eq!(check(&other_way, &three), Err(PackingError::TooManyStages { bin: 0 }));
+        assert_eq!(check(&other_way, &three), Err(PackingError::WrongFirstCuts { bin: 0 }));
+        // As the literature counts, the first stage without a cut: every stage one later.
+        let skipped = SheetInstance { skip_first_stage: true, ..other_way };
+        assert_eq!(check(&skipped, &three), Err(PackingError::TooManyStages { bin: 0 }));
+    }
+
+    #[test]
+    fn a_piece_spanning_the_sheet_forbids_the_first_cuts() {
+        // First cuts across the width, but a piece as wide as the sheet: no cut across the width
+        // leaves it whole, so the root is cut across the length, the first stage without a cut.
+        let inst = SheetInstance {
+            stages: Some(3),
+            first_cuts: FirstCuts::AcrossWidth,
+            ..instance(100, 100, 0, &[(40, 100, 1, false), (60, 50, 2, false)])
+        };
+        let piece = |x, y, l, w, item| leaf(x, y, l, w, Content::Piece { item, turned: false });
+        let columns = plan(vec![leaf(
+            0,
+            0,
+            100,
+            100,
+            Content::Split {
+                along_x: true,
+                parts: vec![
+                    piece(0, 0, 40, 100, 0),
+                    leaf(40, 0, 60, 100, Content::Split { along_x: false, parts: vec![piece(40, 0, 60, 50, 1), piece(40, 50, 60, 50, 1)] }),
+                ],
+            },
+        )]);
+        check(&inst, &columns).unwrap();
+        let plan = solve(&inst).unwrap();
+        check(&inst, &plan).unwrap();
+        assert_eq!(plan.sheets.len(), 1);
+    }
+
+    #[test]
+    fn the_first_cuts_run_the_way_set() {
+        // Skraft's issue #25: a sheet 2440 × 1220, a margin of 10 and a kerf of 3.2 (in tenths),
+        // parts that may not turn. With the first stage free to have no cut, the plans cut the
+        // sheets in columns first; the first cuts across the width must run across the width.
+        let parts = [(4000, 5000, 6, false), (1000, 5000, 6, false), (5000, 5000, 6, false)];
+        for items in [&parts[..2], &parts[..]] {
+            let inst = SheetInstance {
+                margin: 100,
+                stages: Some(3),
+                first_cuts: FirstCuts::AcrossWidth,
+                keep: Some((0, 0)),
+                ..instance(24400, 12200, 32, items)
+            };
+            let plan = solve(&inst).unwrap();
+            check(&inst, &plan).unwrap();
+            for sheet in &plan.sheets {
+                assert!(matches!(sheet.cut.content, Content::Split { along_x: false, .. }), "{:?}", sheet.cut);
+            }
+        }
     }
 
     #[test]

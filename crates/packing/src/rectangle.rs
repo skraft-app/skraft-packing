@@ -51,6 +51,7 @@ impl RectangleInstance {
             margin: self.margin,
             stages: None,
             first_cuts: FirstCuts::Any,
+            skip_first_stage: false,
             keep: self.keep,
             items: self.items.clone(),
         }

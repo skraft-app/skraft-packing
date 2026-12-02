@@ -126,7 +126,12 @@ which is how the grain is respected.
 - **Stages** (`stages`: 2, 3 or `None` for no limit; `first_cuts`: `Any`, `AcrossLength`,
   `AcrossWidth`: the cuts sever that side, running along the other — `AcrossWidth` cuts strips
   as long as the sheet). A series of cuts is one stage. A split at the root is stage 1 if it runs the
-  way `first_cuts` sets, else stage 2, the first stage then having no cut. A part split the
+  way `first_cuts` sets. The other way, it is stage 2, the first stage then having no cut, only
+  where a piece is one of its parts — spanning the whole sheet across the first cuts, it leaves
+  no room for one — or with `skip_first_stage`, the literature's convention (PackingSolver's),
+  which the bench keeps for its references. **Why** strict otherwise: a workshop asking for its
+  first cuts one way got plans cut the other way first, valid only by counting a first stage
+  without a cut (Skraft's issue #25). A part split the
   other way starts the next stage, and split the same way carries on the same series. One stage
   past the last, only a **recut** is allowed: a piece freed from its waste, nothing cut from the
   waste again. The greedy keeps, with each free rectangle, the way and stage of the series that
@@ -308,6 +313,8 @@ copies of a stock than there are. `sheet::check` checks the copies too, then the
   between them, end within it, and span it the other way;
 - each split is within the stages, or one past the last as a recut: a piece, and at most an
   offcut after it;
+- each root split runs the way `first_cuts` sets, unless one of its parts is a piece or the
+  first stage may be skipped;
 - each piece is exactly its rectangle, turned only if its item may be;
 - each item is cut as many times as its copies.
 
