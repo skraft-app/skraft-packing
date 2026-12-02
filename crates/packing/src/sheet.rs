@@ -67,15 +67,18 @@ impl SheetStock {
     }
 }
 
-/// Which way the first stage's cuts run (decision 0002).
+/// Which way the first stage's cuts run (decision 0002). « Across » a side means severing it: the
+/// cuts run along the other side, one after the other along this one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FirstCuts {
     /// Either way.
     #[default]
     Any,
-    /// Across the sheet's length: the first parts lie side by side along `x`.
+    /// Across the sheet's length: the cuts run along `y`, the width, and the first parts lie side
+    /// by side along `x`, each as wide as the sheet.
     AcrossLength,
-    /// Across the sheet's width: the first parts lie one above the other along `y`.
+    /// Across the sheet's width: the cuts run along `x`, the length, and the first parts lie one
+    /// above the other along `y`, each as long as the sheet.
     AcrossWidth,
 }
 
@@ -150,8 +153,8 @@ pub enum Content {
     Piece { item: usize, turned: bool },
     /// Left uncut: an offcut, or waste.
     Offcut,
-    /// Cut by parallel cuts into parts side by side, along `x` (the cuts across the length) or
-    /// along `y`. Each part spans the whole rectangle the other way; the spacing between two; what
+    /// Cut by parallel cuts into parts side by side, along `x` (the cuts running along `y`, across
+    /// the length) or along `y`. Each part spans the whole rectangle the other way; the spacing between two; what
     /// lies past the last one, thinner than a part, is lost.
     Split { along_x: bool, parts: Vec<Cut> },
 }
