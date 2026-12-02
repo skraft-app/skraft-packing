@@ -100,7 +100,7 @@ fn distinct(lists: &[(String, String)]) -> Vec<Option<usize>> {
     lists.iter().zip(copies).map(|((name, _), copy)| (!copy).then(|| half(name))).collect()
 }
 
-/// What a plan means in the workshop: its saw cuts (the trim's apart), their length, and its
+/// What a plan means in the workshop: its saw cuts (the trims' apart), their length, and its
 /// offcuts — the largest one first, the one a plan with leftovers makes as large as it can.
 #[derive(Default, Clone, Copy)]
 struct Workshop {
@@ -230,8 +230,8 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
     let instance = &json["input"]["instance"];
     let parameters = &instance["parameters"];
     let bins = instance["bin_types"].as_array().ok_or_else(|| format!("{name}: no bin types"))?;
-    // One trim around the sheet: OCL gives the same on every side.
-    let trim = bins.first().map_or(0, |b| units.length(&b["left_trim"]));
+    // One margin around the sheet: OCL gives the same on every side.
+    let margin = bins.first().map_or(0, |b| units.length(&b["left_trim"]));
     let stock: Vec<SheetStock> = bins
         .iter()
         .map(|b| SheetStock {
@@ -266,7 +266,7 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
         items,
         |item: &SheetItem| {
             stock.iter().any(|s| {
-                let (l, w) = (s.length - 2 * trim, s.width - 2 * trim);
+                let (l, w) = (s.length - 2 * margin, s.width - 2 * margin);
                 (item.length <= l && item.width <= w) || (item.rotate && item.width <= l && item.length <= w)
             })
         },
@@ -275,8 +275,8 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
     unplaced(name, json, out)?;
     let inst = SheetInstance {
         stock,
-        kerf: units.length(&parameters["cut_thickness"]),
-        trim,
+        spacing: units.length(&parameters["cut_thickness"]),
+        margin,
         stages: parameters["number_of_stages"].as_u64().map(|n| n as u32),
         first_cuts,
         keep,
@@ -314,10 +314,10 @@ fn run_bars(name: &str, json: &Value, options: &Options) -> Result<Run, String> 
         .iter()
         .map(|i| LinearItem { length: units.length(&i["width"]), copies: i["copies"].as_u64().unwrap_or(1) as u32 })
         .collect();
-    let trim = units.length(&parameters["fake_trimming"]);
-    let (items, out) = placeable(items, |item: &LinearItem| stock.iter().any(|s| item.length <= s.length - 2 * trim), |item| item.copies);
+    let margin = units.length(&parameters["fake_trimming"]);
+    let (items, out) = placeable(items, |item: &LinearItem| stock.iter().any(|s| item.length <= s.length - 2 * margin), |item| item.copies);
     unplaced(name, json, out)?;
-    let inst = LinearInstance { stock, kerf: units.length(&parameters["fake_spacing"]), trim, keep: None, items };
+    let inst = LinearInstance { stock, spacing: units.length(&parameters["fake_spacing"]), margin, keep: None, items };
     let costs: Vec<Cost> = inst.stock.iter().map(|s| s.cost()).collect();
     let start = Instant::now();
     let plan = linear::solve_with(&inst, &options.linear).map_err(|e| format!("{name}: {e:?}"))?;

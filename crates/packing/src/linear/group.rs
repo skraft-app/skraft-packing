@@ -6,7 +6,7 @@ use crate::Length;
 
 /// Pieces of one length.
 pub(super) struct Group {
-    /// With the kerf.
+    /// With the spacing.
     pub length: Length,
     pub demand: u64,
     /// The instance's items of this length.
@@ -21,7 +21,7 @@ pub(super) struct Bar {
 }
 
 impl Bar {
-    /// The length its pieces take, each with the kerf.
+    /// The length its pieces take, each with the spacing.
     pub fn fill(&self, lengths: &[Length]) -> Length {
         self.groups.iter().map(|&g| lengths[g]).sum()
     }
@@ -36,7 +36,7 @@ pub(super) fn groups(instance: &LinearInstance) -> Vec<Group> {
     order.sort_by_key(|&i| (std::cmp::Reverse(instance.items[i].length), i));
     for i in order {
         let item = instance.items[i];
-        let length = item.length + instance.kerf;
+        let length = item.length + instance.spacing;
         match groups.last_mut() {
             Some(g) if g.length == length => {
                 g.demand += u64::from(item.copies);
@@ -49,7 +49,7 @@ pub(super) fn groups(instance: &LinearInstance) -> Vec<Group> {
 }
 
 /// The plan of bars by group, each group's pieces handed out item by item, longest first on
-/// each bar, the first after the trim.
+/// each bar, the first after the margin.
 pub(super) fn to_plan(instance: &LinearInstance, groups: &[Group], bars: &Bars) -> LinearPlan {
     // Per group, the item being handed out and how many of it are left.
     let mut next: Vec<(usize, u64)> = groups.iter().map(|g| (0, u64::from(instance.items[g.items[0]].copies))).collect();
@@ -58,7 +58,7 @@ pub(super) fn to_plan(instance: &LinearInstance, groups: &[Group], bars: &Bars) 
         .map(|bar| {
             let mut sorted = bar.groups.clone();
             sorted.sort_unstable();
-            let mut offset = instance.trim;
+            let mut offset = instance.margin;
             let pieces = sorted
                 .into_iter()
                 .map(|g| {
@@ -70,7 +70,7 @@ pub(super) fn to_plan(instance: &LinearInstance, groups: &[Group], bars: &Bars) 
                     *left -= 1;
                     let item = groups[g].items[*k];
                     let piece = Piece { item, offset };
-                    offset += instance.items[item].length + instance.kerf;
+                    offset += instance.items[item].length + instance.spacing;
                     piece
                 })
                 .collect();

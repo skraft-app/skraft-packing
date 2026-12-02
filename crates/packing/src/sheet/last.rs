@@ -184,8 +184,8 @@ mod tests {
         // Four 5 × 5 pieces, each on a 10 × 10 sheet of its own: one sheet holds them all.
         let instance = SheetInstance {
             stock: vec![SheetStock::format(10, 10)],
-            kerf: 0,
-            trim: 0,
+            spacing: 0,
+            margin: 0,
             stages: None,
             first_cuts: FirstCuts::Any,
             keep: None,

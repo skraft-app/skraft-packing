@@ -427,8 +427,8 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
             Kind::Linear => {
                 let inst = LinearInstance {
                     stock: vec![LinearStock::format(field(bin, "X", &instance)?)],
-                    kerf: 0,
-                    trim: 0,
+                    spacing: 0,
+                    margin: 0,
                     keep: None,
                     items: items
                         .iter()
@@ -457,8 +457,8 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                 };
                 let inst = SheetInstance {
                     stock,
-                    kerf: 0,
-                    trim: 0,
+                    spacing: 0,
+                    margin: 0,
                     stages,
                     first_cuts: first,
                     keep: None,

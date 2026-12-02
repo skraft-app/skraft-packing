@@ -1,5 +1,5 @@
 //! Lower bounds on the number of sheets (docs/model/packing.md#sheets), each valid with the
-//! kerf: every size grown by it, the sheet's too, pieces cut apart the kerf wide do not overlap.
+//! spacing: every size grown by it, the sheet's too, pieces cut apart the spacing wide do not overlap.
 //! A piece that may turn counts in a class only if it belongs there either way.
 //!
 //! - **Projections** (Martello and Vigo's L1): pieces taller than half the sheet cannot be one
@@ -23,7 +23,7 @@ use crate::linear::{self, LinearInstance, LinearItem, LinearStock};
 /// The `u^(k)` tried, `k` from 1.
 const MOST_K: i64 = 20;
 
-/// A kind of piece grown by the kerf: its sizes along `x` and `y`, one per orientation allowed.
+/// A kind of piece grown by the spacing: its sizes along `x` and `y`, one per orientation allowed.
 struct Kind {
     sizes: Vec<(Length, Length)>,
     copies: u64,
@@ -36,7 +36,7 @@ impl Kind {
 }
 
 pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
-    let k = instance.kerf;
+    let k = instance.spacing;
     // The smallest sheet every stock's fits in: a bound on it holds for any stock.
     let length = (0..instance.stock.len()).map(|t| instance.inner(t).l).max().unwrap_or(0) + k;
     let width = (0..instance.stock.len()).map(|t| instance.inner(t).w).max().unwrap_or(0) + k;
@@ -61,7 +61,7 @@ pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
 
 #[cfg(test)]
 fn incompatible_count(instance: &SheetInstance) -> u64 {
-    let k = instance.kerf;
+    let k = instance.spacing;
     let kinds: Vec<Kind> = instance
         .items
         .iter()
@@ -111,7 +111,7 @@ fn projection(kinds: &[Kind], length: Length, width: Length, across: bool) -> u6
     if items.is_empty() {
         return 0;
     }
-    linear::lower_bound(&LinearInstance { stock: vec![LinearStock::format(bar)], kerf: 0, trim: 0, keep: None, items })
+    linear::lower_bound(&LinearInstance { stock: vec![LinearStock::format(bar)], spacing: 0, margin: 0, keep: None, items })
 }
 
 /// Martello and Vigo's L2, the best over `p` and `q` among the pieces' sizes.
@@ -231,11 +231,11 @@ fn dual_feasible(kinds: &[Kind], length: Length, width: Length) -> u64 {
 mod tests {
     use super::super::{SheetInstance, SheetItem};
 
-    fn instance(length: i64, width: i64, kerf: i64, items: &[(i64, i64, u32, bool)]) -> SheetInstance {
+    fn instance(length: i64, width: i64, spacing: i64, items: &[(i64, i64, u32, bool)]) -> SheetInstance {
         SheetInstance {
             stock: vec![super::super::SheetStock::format(length, width)],
-            kerf,
-            trim: 0,
+            spacing,
+            margin: 0,
             stages: None,
             first_cuts: super::super::FirstCuts::Any,
             keep: None,
@@ -261,11 +261,11 @@ mod tests {
         let mut rng = crate::rng::Rng(5);
         for _ in 0..300 {
             let (length, width) = (rng.range(10, 120), rng.range(10, 120));
-            let kerf = rng.range(0, 3);
+            let spacing = rng.range(0, 3);
             let items: Vec<_> = (0..rng.range(1, 15))
                 .map(|_| (rng.range(1, length), rng.range(1, width), rng.range(1, 4) as u32, rng.range(0, 1) == 1))
                 .collect();
-            let inst = instance(length, width, kerf, &items);
+            let inst = instance(length, width, spacing, &items);
             let plan = super::super::best_greedy(&inst).unwrap();
             assert!(super::lower_bound(&inst) <= plan.sheets.len() as u64, "{inst:?}");
         }
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn large_pieces_no_two_of_which_share_a_sheet() {
-        // Four 2344 × 1510 and two 2350 × 1026 pieces, turnable, on a 1820 × 3310 sheet, a kerf
+        // Four 2344 × 1510 and two 2350 × 1026 pieces, turnable, on a 1820 × 3310 sheet, a spacing
         // of 5: however turned, no two fit together, so six sheets (the area says four, the
         // other bounds five).
         let inst = instance(1820, 3310, 5, &[(2344, 1510, 4, true), (2350, 1026, 2, true)]);

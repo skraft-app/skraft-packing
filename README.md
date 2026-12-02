@@ -1,6 +1,6 @@
 # skraft-packing
 
-Cutting plans in Rust: lengths laid on bars, parts on sheets by guillotine cuts — kerf, trims,
+Cutting plans in Rust: lengths laid on bars, parts on sheets by guillotine cuts — spacing, margins,
 2, 3 or unlimited stages, several stocks at a cost, grain, offcuts kept — with lower bounds, a
 checker for every plan, and a bench. Written for [Skraft](https://github.com/skraft-app/skraft),
 a 3D modeller on real solids whose parts list it lays out; pure Rust without dependencies,

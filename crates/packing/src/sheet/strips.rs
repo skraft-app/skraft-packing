@@ -49,7 +49,7 @@ pub(super) fn gathered(instance: &SheetInstance, plan: &SheetPlan, budget: u64) 
     if instance.stock.len() != 1 || plan.sheets.is_empty() {
         return None;
     }
-    let (inner, k) = (instance.inner(0), instance.kerf);
+    let (inner, k) = (instance.inner(0), instance.spacing);
     let room = (inner.l + k) as i128 * (inner.w + k) as i128;
     let mut largest = 0i128;
     for sheet in &plan.sheets {
@@ -66,7 +66,7 @@ pub(super) fn gathered(instance: &SheetInstance, plan: &SheetPlan, budget: u64) 
     best.map(|layouts| plan_of(instance, &kinds, layouts))
 }
 
-/// Where a node lays its next piece. All lengths have the kerf.
+/// Where a node lays its next piece. All lengths have the spacing.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Front {
     /// Sheets begun.
@@ -171,7 +171,7 @@ fn search(
     spent: &mut u64,
     budget: u64,
 ) -> Option<(Vec<Layout>, i128)> {
-    let k = instance.kerf;
+    let k = instance.spacing;
     let inner = instance.inner(0);
     let (length, width) = (inner.l + k, inner.w + k);
     let room = length as i128 * width as i128;
@@ -188,7 +188,7 @@ fn search(
         FirstCuts::Any => &[true, false],
     };
     let piles = instance.stages.is_none_or(|n| n >= 3);
-    // Each kind's ways of lying, with the kerf: turned, its lengths along and across the strip;
+    // Each kind's ways of lying, with the spacing: turned, its lengths along and across the strip;
     // strips along `x` (`along_y`), then along `y`.
     type Lying = Vec<(bool, Length, Length)>;
     let lying: Vec<[Lying; 2]> = kinds
@@ -385,12 +385,12 @@ mod tests {
 
     #[test]
     fn strips_of_stacks_fill_a_sheet() {
-        // Two strips of 60 and 36 across 100, the kerf of 4 between them: 60 × 60 beside two
-        // 36 × 28 piled, and 100 × 36. No waste but the kerfs.
+        // Two strips of 60 and 36 across 100, the spacing of 4 between them: 60 × 60 beside two
+        // 36 × 28 piled, and 100 × 36. No waste but the spacings.
         let instance = SheetInstance {
             stock: vec![SheetStock::format(100, 100)],
-            kerf: 4,
-            trim: 0,
+            spacing: 4,
+            margin: 0,
             stages: Some(3),
             first_cuts: FirstCuts::AcrossWidth,
             keep: None,
@@ -411,8 +411,8 @@ mod tests {
         // the other, half of it one offcut.
         let instance = SheetInstance {
             stock: vec![SheetStock::format(100, 100)],
-            kerf: 0,
-            trim: 0,
+            spacing: 0,
+            margin: 0,
             stages: Some(3),
             first_cuts: FirstCuts::Any,
             keep: Some((0, 0)),
@@ -437,19 +437,19 @@ mod tests {
         let mut rng = Rng(13);
         let mut found = 0;
         for round in 0..200 {
-            let (length, width, trim) = (rng.range(40, 100), rng.range(40, 100), rng.range(0, 3));
+            let (length, width, margin) = (rng.range(40, 100), rng.range(40, 100), rng.range(0, 3));
             let items = (0..rng.range(1, 8))
                 .map(|_| SheetItem {
-                    length: rng.range(1, length - 2 * trim),
-                    width: rng.range(1, width - 2 * trim),
+                    length: rng.range(1, length - 2 * margin),
+                    width: rng.range(1, width - 2 * margin),
                     copies: rng.range(1, 3) as u32,
                     rotate: rng.range(0, 1) == 1,
                 })
                 .collect();
             let instance = SheetInstance {
                 stock: vec![SheetStock::format(length, width)],
-                kerf: rng.range(0, 4),
-                trim,
+                spacing: rng.range(0, 4),
+                margin,
                 stages: [Some(2), Some(3), None][round % 3],
                 first_cuts: [FirstCuts::Any, FirstCuts::AcrossLength, FirstCuts::AcrossWidth][round / 3 % 3],
                 keep: None,

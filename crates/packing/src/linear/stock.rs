@@ -1,5 +1,5 @@
 //! The bars on the shelves as the searches see them: each stock's capacity (its usable length
-//! plus the kerf), cost and copies; which one a new bar is cut from; each bar brought down to the
+//! plus the spacing), cost and copies; which one a new bar is cut from; each bar brought down to the
 //! cheapest stock that still holds it (docs/model/packing.md#lengths).
 
 use super::LinearInstance;
@@ -8,7 +8,7 @@ use crate::{Cost, Length};
 
 pub(super) struct Stocks {
     pub capacity: Vec<Length>,
-    kerf: Length,
+    spacing: Length,
     /// The shortest offcut worth keeping, if any.
     keep: Option<Length>,
     pub cost: Vec<Cost>,
@@ -21,7 +21,7 @@ pub(super) struct Stocks {
 
 impl Stocks {
     pub fn new(instance: &LinearInstance) -> Stocks {
-        let capacity: Vec<Length> = (0..instance.stock.len()).map(|t| instance.usable(t) + instance.kerf).collect();
+        let capacity: Vec<Length> = (0..instance.stock.len()).map(|t| instance.usable(t) + instance.spacing).collect();
         let cost: Vec<Cost> = instance.stock.iter().map(|s| s.cost()).collect();
         let copies = instance.stock.iter().map(|s| s.copies.map(u64::from)).collect();
         let mut order: Vec<usize> = (0..capacity.len()).collect();
@@ -32,7 +32,7 @@ impl Stocks {
                 .then(capacity[b].cmp(&capacity[a]))
                 .then(a.cmp(&b))
         });
-        Stocks { capacity, kerf: instance.kerf, keep: instance.keep, cost, copies, order }
+        Stocks { capacity, spacing: instance.spacing, keep: instance.keep, cost, copies, order }
     }
 
     /// The copies of each stock not used by `bars`.
@@ -46,7 +46,7 @@ impl Stocks {
         left
     }
 
-    /// The stock a new bar holding `need` (with the kerf) is cut from: the first in order with
+    /// The stock a new bar holding `need` (with the spacing) is cut from: the first in order with
     /// a copy left and room enough.
     pub fn open(&self, need: Length, left: &[Option<u64>]) -> Option<usize> {
         self.order.iter().copied().find(|&t| self.capacity[t] >= need && left[t].is_none_or(|n| n > 0))
@@ -54,7 +54,7 @@ impl Stocks {
 
     /// What is left of a bar past its last piece and the cut after it.
     fn offcut(&self, bar: &Bar, lengths: &[Length]) -> Length {
-        self.capacity[bar.stock] - bar.fill(lengths) - self.kerf
+        self.capacity[bar.stock] - bar.fill(lengths) - self.spacing
     }
 
     /// The value of the offcuts kept: the sum of their lengths squared (decision 0002).
@@ -101,7 +101,7 @@ impl Stocks {
         }
     }
 
-    /// The least that `length` (with the kerf) more could cost, cut from the copies `left`,
+    /// The least that `length` (with the spacing) more could cost, cut from the copies `left`,
     /// pieces split at will: the cheapest per length first.
     pub fn fractional(&self, length: i128, left: &[Option<u64>]) -> Cost {
         let mut length = length;

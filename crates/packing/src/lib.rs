@@ -20,7 +20,7 @@ pub type Cost = i64;
 /// Why an instance has no plan, or why a plan is not one of its instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackingError {
-    /// The stock has no room (a length or a side not positive), or the kerf is negative.
+    /// The stock has no room (a length or a side not positive), or the spacing is negative.
     InvalidStock,
     /// The item's size is not positive.
     InvalidItem(usize),
@@ -30,7 +30,7 @@ pub enum PackingError {
     WrongCount { item: usize, placed: u64, copies: u64 },
     /// A piece out of its bar or sheet, or turned when the item may not be.
     OutOfStock { bin: usize, item: usize },
-    /// The pieces of a bin overlap, or are closer than the kerf, or (sheets) cannot be cut
+    /// The pieces of a bin overlap, or are closer than the spacing, or (sheets) cannot be cut
     /// apart by guillotine cuts.
     NotSeparable { bin: usize },
     /// A sheet's tree has more stages of cuts than allowed, or a cut past the last stage that

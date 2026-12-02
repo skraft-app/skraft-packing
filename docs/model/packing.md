@@ -27,10 +27,13 @@ never reads the document.
   (`None`: as many as needed) and its cost (`Cost = i64`, in the caller's unit). Without a cost,
   a format costs its length or area and an offcut nothing. **The solvers minimise the plan's
   cost**, and each bar or sheet of a plan names its stock.
-- Each instance has a kerf and a trim: what is cut off each end of a bar, or every edge of a
-  sheet, before its pieces, the trim cut's kerf included. On a sheet, an offcut touching an edge
-  opposite the origin runs on to the sheet's edge (`Offcut`, `offcuts`): that trim is cut only
-  where a piece reaches it, as in OpenCutList's plans.
+- Each instance has a **spacing** and a **margin**, named alike for every problem type: the
+  least length between two pieces (a saw's kerf, a tool's diameter), and between an end of a
+  bar, or an edge of a sheet, and its pieces (what a saw trims off, its cut included). **Why**
+  these names: one setting means the same for a saw, a CNC or a nesting, as OpenCutList's
+  spacing and trimming do. A saw cuts the margin off as trims: on a sheet, an offcut touching an
+  edge opposite the origin runs on to the sheet's edge (`Offcut`, `offcuts`), that trim being
+  cut only where a piece reaches it, as in OpenCutList's plans.
 - **A new bar or sheet is cut from the cheapest stock per length or area** that has a copy left
   and takes the piece, the larger first on a tie. Once a plan is made, each bar or sheet moves to
   the cheapest stock with a copy left that still holds its pieces (`downsize`), the fullest
@@ -51,11 +54,11 @@ never reads the document.
 
 ### Lengths
 
-`linear`: `LinearInstance` (the stock, the kerf, the trim, the items with their copies) and
-`LinearPlan` (each bar's stock and its pieces with their offsets, the first after the trim).
+`linear`: `LinearInstance` (the stock, the spacing, the margin, the items with their copies) and
+`LinearPlan` (each bar's stock and its pieces with their offsets, the first after the margin).
 
-- **The kerf by transformation**: each piece takes its length plus the kerf, and the bar its
-  usable length (between its trims) plus the kerf, since its last piece needs no cut after it.
+- **The spacing by transformation**: each piece takes its length plus the spacing, and the bar its
+  usable length (within its margins) plus the spacing, since its last piece needs no cut after it.
 - **Groups**: the searches see pieces of one length as one group, its demand their copies
   (`linear/group.rs`). The plan hands each group's pieces out item by item.
 - **`solve`** chains its solvers, and stops as soon as a plan reaches the cost bound (with
@@ -106,7 +109,7 @@ never reads the document.
 ### Sheets
 
 `sheet`: `SheetInstance` (the stock, each sheet's length along `x` and width along `y`; the
-kerf, the trim, the stages, the items) and `SheetPlan` (each sheet's stock and cut tree). An item may be turned a quarter turn only when `rotate` allows it,
+spacing, the margin, the stages, the items) and `SheetPlan` (each sheet's stock and cut tree). An item may be turned a quarter turn only when `rotate` allows it,
 which is how the grain is respected.
 
 - **A plan is each sheet's cut tree** (`Cut`), its root the sheet within its trims. A node is a
@@ -114,7 +117,7 @@ which is how the grain is respected.
   - a **piece**, exactly the rectangle, turned or not;
   - an **offcut**, the rectangle left uncut;
   - a **split**: a series of parallel cuts across the rectangle, along `x` or `y`, into parts
-    side by side. Each part spans the whole rectangle the other way, with the kerf between two
+    side by side. Each part spans the whole rectangle the other way, with the spacing between two
     parts. What lies past the last part, thinner than a part, is lost.
 
   The placements (`Cut::placements`: item, corner, turned) follow from the tree. **Why** a tree
@@ -137,7 +140,7 @@ which is how the grain is respected.
   side), and a new sheet is opened when none has room, from the stock `Opening` allows.
   A sheet none of whose free rectangles is long or wide enough for the piece is passed over
   at once (**why**: with many sheets, most are full). The rest of that rectangle is cut in two
-  as a `Split` chooses, the kerf taken. Each free rectangle is cut across its whole length or
+  as a `Split` chooses, the spacing taken. Each free rectangle is cut across its whole length or
   width, so the plan is a guillotine one by construction. The greedy builds the tree as it goes:
   a free rectangle is a leaf, and laying a piece in it splits it twice, first the strip holding
   the piece, then the piece off the strip. A rest split again the same way joins the series of
@@ -259,7 +262,7 @@ which is how the grain is respected.
   real cut lists, the search then only improves the offcuts, the polish does it better, and
   the attempts took most of the time (mean 221 → 73 ms, the same offcuts and cuts).
 - **Lower bound** on the sheets (`sheet/bound.rs`): the best of four classic bounds, all in
-  integers, on the smallest sheet every stock fits in. Each is valid with the kerf, every size
+  integers, on the smallest sheet every stock fits in. Each is valid with the spacing, every size
   grown by it, the sheet's too. A piece that may turn counts in
   a class only if it belongs there either way.
   - **Projections** (Martello and Vigo's L1): pieces taller than half the sheet cannot be one
@@ -279,10 +282,10 @@ which is how the grain is respected.
 ### The checker
 
 `linear::check` accepts a plan only if it cuts each item exactly as many times as its copies,
-every piece between the bar's trims, with at least a kerf between pieces, and uses no more
+every piece within the bar's margins, with at least the spacing between pieces, and uses no more
 copies of a stock than there are. `sheet::check` checks the copies too, then the tree:
 - each root is its stock's sheet within its trims;
-- each split's parts start at the rectangle's start, follow one another with at least a kerf
+- each split's parts start at the rectangle's start, follow one another with at least the spacing
   between them, end within it, and span it the other way;
 - each split is within the stages, or one past the last as a recut: a piece, and at most an
   offcut after it;

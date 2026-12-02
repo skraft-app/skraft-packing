@@ -22,10 +22,11 @@ use crate::{Cost, Length, PackingError};
 pub struct SheetInstance {
     /// The sheets that may be cut: formats and offcuts.
     pub stock: Vec<SheetStock>,
-    /// The width of a cut, lost between two pieces.
-    pub kerf: Length,
-    /// What is cut off every edge of a sheet before its pieces, the cut's kerf included.
-    pub trim: Length,
+    /// The least length between two pieces: the width of the saw's cut, a tool's diameter.
+    pub spacing: Length,
+    /// The least length between an edge of a sheet and its pieces: what a saw trims off, its
+    /// cut included.
+    pub margin: Length,
     /// How many stages of cuts a sheet may take, `None` for no limit. A piece shorter than its
     /// part at the last stage is freed from its waste by one more cut (a recut).
     pub stages: Option<u32>,
@@ -150,7 +151,7 @@ pub enum Content {
     /// Left uncut: an offcut, or waste.
     Offcut,
     /// Cut by parallel cuts into parts side by side, along `x` (the cuts across the length) or
-    /// along `y`. Each part spans the whole rectangle the other way; the kerf between two; what
+    /// along `y`. Each part spans the whole rectangle the other way; the spacing between two; what
     /// lies past the last one, thinner than a part, is lost.
     Split { along_x: bool, parts: Vec<Cut> },
 }
@@ -176,7 +177,7 @@ pub fn offcuts(instance: &SheetInstance, plan: &SheetPlan) -> Vec<Offcut> {
 }
 
 /// A cut of the saw: where it starts, how long it runs, which way, and its stage (1: the first
-/// cuts across the sheet's usable rectangle). The trim's cuts are not among them.
+/// cuts across the sheet's usable rectangle). The trims' cuts are not among them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SawCut {
     pub x: Length,
@@ -313,7 +314,7 @@ impl SheetInstance {
     /// Checks the instance can be solved: a stock, positive sizes, every item on some sheet.
     pub fn validate(&self) -> Result<(), PackingError> {
         let stages_ok = self.stages.is_none_or(|n| n >= 2);
-        if self.stock.is_empty() || self.kerf < 0 || self.trim < 0 || !stages_ok {
+        if self.stock.is_empty() || self.spacing < 0 || self.margin < 0 || !stages_ok {
             return Err(PackingError::InvalidStock);
         }
         for t in 0..self.stock.len() {
@@ -336,7 +337,7 @@ impl SheetInstance {
     /// The part of a sheet of stock `t` the pieces may take: within its trims.
     fn inner(&self, t: usize) -> Rect {
         let stock = &self.stock[t];
-        Rect { x: self.trim, y: self.trim, l: stock.length - 2 * self.trim, w: stock.width - 2 * self.trim }
+        Rect { x: self.margin, y: self.margin, l: stock.length - 2 * self.margin, w: stock.width - 2 * self.margin }
     }
 
     fn fits(&self, t: usize, (l, w): (Length, Length)) -> bool {
@@ -349,7 +350,7 @@ impl SheetInstance {
     /// touching the usable rectangle's far edge runs on to the sheet's.
     fn reach(&self, sheet: usize, t: usize, c: &Cut) -> Offcut {
         let inner = self.inner(t);
-        let far = |start: Length, size: Length, end: Length| if start + size == end { size + self.trim } else { size };
+        let far = |start: Length, size: Length, end: Length| if start + size == end { size + self.margin } else { size };
         Offcut { sheet, x: c.x, y: c.y, length: far(c.x, c.length, inner.x + inner.l), width: far(c.y, c.width, inner.y + inner.w) }
     }
 
@@ -492,17 +493,17 @@ impl Tree {
     }
 
     /// Cuts `size` off the start of free node `n`, along `x` or `y`: the part cut off and the
-    /// rest, if anything is left past the kerf. When `size` is the whole node, it is the part.
-    fn divide(&mut self, n: usize, along_x: bool, size: Length, kerf: Length) -> (usize, Option<usize>) {
+    /// rest, if anything is left past the spacing. When `size` is the whole node, it is the part.
+    fn divide(&mut self, n: usize, along_x: bool, size: Length, spacing: Length) -> (usize, Option<usize>) {
         let r = self.nodes[n].rect;
         let whole = if along_x { r.l } else { r.w };
         if size == whole {
             return (n, None);
         }
         let first = if along_x { Rect { l: size, ..r } } else { Rect { w: size, ..r } };
-        let left = whole - size - kerf;
+        let left = whole - size - spacing;
         let rest = (left > 0)
-            .then(|| if along_x { Rect { x: r.x + size + kerf, l: left, ..r } } else { Rect { y: r.y + size + kerf, w: left, ..r } });
+            .then(|| if along_x { Rect { x: r.x + size + spacing, l: left, ..r } } else { Rect { y: r.y + size + spacing, w: left, ..r } });
         let first = self.add(first);
         let rest = rest.map(|rect| self.add(rect));
         self.nodes[n].content = Building::Split { along_x, first, rest };
@@ -746,7 +747,7 @@ impl Opening {
 /// The greedy on the pieces of `sequence`, in its order; `None` when the stock `open` allows
 /// runs out.
 pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice, split: Split, open: &Opening) -> Option<SheetPlan> {
-    let kerf = instance.kerf;
+    let spacing = instance.spacing;
     let mut left = open.left.clone();
     let mut tree = Tree { nodes: Vec::with_capacity(4 * sequence.len() + 1) };
     // Each sheet's root and stock.
@@ -824,8 +825,8 @@ pub(crate) fn pack(instance: &SheetInstance, sequence: &[usize], choice: Choice,
         // Across the length: first the strip as wide as the piece over the whole length, then
         // the piece off the strip; across the width, the other way round.
         let first_way = !layout.across_length;
-        let (strip, first_rest) = tree.divide(slot.node, first_way, if first_way { l } else { w }, kerf);
-        let (piece, second_rest) = tree.divide(strip, !first_way, if first_way { w } else { l }, kerf);
+        let (strip, first_rest) = tree.divide(slot.node, first_way, if first_way { l } else { w }, spacing);
+        let (piece, second_rest) = tree.divide(strip, !first_way, if first_way { w } else { l }, spacing);
         tree.nodes[piece].content = Building::Piece { item, turned };
         if let (Some(rest), Some(stage)) = (first_rest, layout.first) {
             free[s].push(Slot { node: rest, rect: tree.nodes[rest].rect, series: Some((first_way, stage)) });
@@ -987,22 +988,22 @@ pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<
 }
 
 /// The least any plan costs: with one format alone, its cost times the fewest sheets; else the
-/// cheapest stock per area first, the pieces' areas (grown by the kerf) split at will.
+/// cheapest stock per area first, the pieces' areas (grown by the spacing) split at will.
 pub fn cost_bound(instance: &SheetInstance) -> Cost {
     if let [only] = instance.stock.as_slice()
         && only.copies.is_none()
     {
         return only.cost() * lower_bound(instance) as Cost;
     }
-    let k = instance.kerf as i128;
+    let k = instance.spacing as i128;
     let area: i128 = instance.items.iter().map(|i| (i.length as i128 + k) * (i.width as i128 + k) * i128::from(i.copies)).sum();
     fractional(instance, area, &instance.copies())
 }
 
-/// The least that `area` more (sizes grown by the kerf) could cost, cut from the copies `left`,
+/// The least that `area` more (sizes grown by the spacing) could cost, cut from the copies `left`,
 /// pieces split at will: the cheapest stock per area first.
 fn fractional(instance: &SheetInstance, mut area: i128, left: &[Option<u64>]) -> Cost {
-    let k = instance.kerf as i128;
+    let k = instance.spacing as i128;
     let capacity = |t: usize| (instance.inner(t).l as i128 + k) * (instance.inner(t).w as i128 + k);
     let mut cost = 0i128;
     for t in instance.opening_order() {
@@ -1047,7 +1048,7 @@ fn pieces_area(instance: &SheetInstance, sheet: &Cut) -> i128 {
 }
 
 /// Checks `plan` cuts exactly the instance's pieces from its sheets: each sheet from a stock with
-/// a copy left, each tree's root the sheet within its trims, each split's parts side by side across it with the kerf between them, each
+/// a copy left, each tree's root the sheet within its trims, each split's parts side by side across it with the spacing between them, each
 /// piece exactly its rectangle and turned only if its item may be.
 pub fn check(instance: &SheetInstance, plan: &SheetPlan) -> Result<(), PackingError> {
     instance.validate()?;
@@ -1119,7 +1120,7 @@ fn check_cut(instance: &SheetInstance, cut: &Cut, series: Option<(bool, u32)>, b
                 if !fits || l <= 0 || s + l > start + size || across(part) != across(cut) {
                     return Err(PackingError::NotSeparable { bin });
                 }
-                next = s + l + instance.kerf;
+                next = s + l + instance.spacing;
                 check_cut(instance, part, Some((*along_x, stage)), bin, placed)?;
             }
             if parts.is_empty() {
@@ -1134,11 +1135,11 @@ fn check_cut(instance: &SheetInstance, cut: &Cut, series: Option<(bool, u32)>, b
 mod tests {
     use super::*;
 
-    fn instance(length: Length, width: Length, kerf: Length, items: &[(Length, Length, u32, bool)]) -> SheetInstance {
+    fn instance(length: Length, width: Length, spacing: Length, items: &[(Length, Length, u32, bool)]) -> SheetInstance {
         SheetInstance {
             stock: vec![SheetStock::format(length, width)],
-            kerf,
-            trim: 0,
+            spacing,
+            margin: 0,
             stages: None,
             first_cuts: FirstCuts::Any,
             keep: None,
@@ -1194,13 +1195,13 @@ mod tests {
     fn no_piece_takes_no_sheet() {
         for keep in [None, Some((0, 0))] {
             let stock = vec![SheetStock::format(1000, 500)];
-            let inst = SheetInstance { stock, kerf: 4, trim: 10, stages: None, first_cuts: FirstCuts::Any, keep, items: Vec::new() };
+            let inst = SheetInstance { stock, spacing: 4, margin: 10, stages: None, first_cuts: FirstCuts::Any, keep, items: Vec::new() };
             assert!(solve(&inst).unwrap().sheets.is_empty());
         }
     }
 
     #[test]
-    fn four_quarters_fill_a_sheet_with_the_kerf() {
+    fn four_quarters_fill_a_sheet_with_the_spacing() {
         // 2 × 48 + 4 = 100 both ways.
         let inst = instance(100, 100, 4, &[(48, 48, 4, false)]);
         let plan = solve(&inst).unwrap();
@@ -1227,14 +1228,14 @@ mod tests {
     }
 
     #[test]
-    fn trims_frame_every_sheet() {
-        // 100 − 2 × 5 = 90: two pieces of 45 side by side, from the trim on.
-        let inst = SheetInstance { trim: 5, ..instance(100, 50, 0, &[(45, 40, 2, false)]) };
+    fn margins_frame_every_sheet() {
+        // 100 − 2 × 5 = 90: two pieces of 45 side by side, from the margin on.
+        let inst = SheetInstance { margin: 5, ..instance(100, 50, 0, &[(45, 40, 2, false)]) };
         let plan = solve(&inst).unwrap();
         assert_eq!(plan.sheets.len(), 1);
         check(&inst, &plan).unwrap();
         assert!(plan.sheets[0].placements().iter().all(|p| p.x >= 5 && p.y == 5));
-        let too_long = SheetInstance { trim: 5, ..instance(100, 50, 0, &[(91, 40, 1, false)]) };
+        let too_long = SheetInstance { margin: 5, ..instance(100, 50, 0, &[(91, 40, 1, false)]) };
         assert_eq!(solve(&too_long), Err(PackingError::ItemTooLarge(0)));
     }
 
@@ -1247,7 +1248,7 @@ mod tests {
         let good = tree(vec![piece(0), piece(42), leaf(84, 0, 16, 30, Content::Offcut)]);
         check(&inst, &good).unwrap();
         assert_eq!(good.sheets[0].placements().iter().map(|p| p.x).collect::<Vec<_>>(), vec![0, 42]);
-        // No kerf between the pieces.
+        // No spacing between the pieces.
         assert_eq!(check(&inst, &tree(vec![piece(0), piece(40)])), Err(PackingError::NotSeparable { bin: 0 }));
         // A part not across the whole sheet.
         let short = leaf(84, 0, 16, 20, Content::Offcut);
@@ -1468,12 +1469,14 @@ mod tests {
         let mut rng = crate::rng::Rng(11);
         for _ in 0..100 {
             let (length, width) = (rng.range(50, 300), rng.range(50, 300));
-            let kerf = rng.range(0, 4);
-            let trim = rng.range(0, 5);
+            let spacing = rng.range(0, 4);
+            let margin = rng.range(0, 5);
             let items: Vec<_> = (0..rng.range(1, 20))
-                .map(|_| (rng.range(1, length - 2 * trim), rng.range(1, width - 2 * trim), rng.range(1, 4) as u32, rng.range(0, 1) == 1))
+                .map(|_| {
+                    (rng.range(1, length - 2 * margin), rng.range(1, width - 2 * margin), rng.range(1, 4) as u32, rng.range(0, 1) == 1)
+                })
                 .collect();
-            let inst = SheetInstance { trim, ..instance(length, width, kerf, &items) };
+            let inst = SheetInstance { margin, ..instance(length, width, spacing, &items) };
             let plan = solve_with(&inst, &quick()).unwrap();
             check(&inst, &plan).unwrap();
             assert!(plan.sheets.len() as u64 >= lower_bound(&inst));
@@ -1482,7 +1485,7 @@ mod tests {
 
     #[test]
     fn a_tree_tells_its_saw_cuts_and_its_offcuts() {
-        // A 10 × 10 sheet, a kerf of 1: a 4-wide strip, then a 5-wide offcut; the strip cut
+        // A 10 × 10 sheet, a spacing of 1: a 4-wide strip, then a 5-wide offcut; the strip cut
         // across into a 4 × 6 piece and a 4 × 3 offcut.
         let piece = Cut { x: 0, y: 0, length: 4, width: 6, content: Content::Piece { item: 0, turned: false } };
         let below = Cut { x: 0, y: 7, length: 4, width: 3, content: Content::Offcut };
@@ -1503,7 +1506,7 @@ mod tests {
     fn an_offcut_runs_on_over_the_far_trims() {
         // A 10 × 10 sheet trimmed by 1: a 4 × 8 piece at the origin, the 4 × 8 rest beside it
         // reaching the usable rectangle's far edges, so the sheet's past both far trims.
-        let inst = SheetInstance { trim: 1, ..instance(10, 10, 0, &[(4, 8, 1, false)]) };
+        let inst = SheetInstance { margin: 1, ..instance(10, 10, 0, &[(4, 8, 1, false)]) };
         let piece = Cut { x: 1, y: 1, length: 4, width: 8, content: Content::Piece { item: 0, turned: false } };
         let rest = Cut { x: 5, y: 1, length: 4, width: 8, content: Content::Offcut };
         let cut = Cut { x: 1, y: 1, length: 8, width: 8, content: Content::Split { along_x: true, parts: vec![piece, rest] } };

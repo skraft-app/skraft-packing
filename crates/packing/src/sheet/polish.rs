@@ -96,9 +96,9 @@ fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool) 
     let narrow = |size: Length| {
         let mut stock = instance.stock[t];
         if along_x {
-            stock.length = size + 2 * instance.trim;
+            stock.length = size + 2 * instance.margin;
         } else {
-            stock.width = size + 2 * instance.trim;
+            stock.width = size + 2 * instance.margin;
         }
         let first_cuts = if along_x { FirstCuts::AcrossLength } else { FirstCuts::AcrossWidth };
         SheetInstance { stock: vec![SheetStock { copies: None, ..stock }], first_cuts, ..instance.clone() }
@@ -112,7 +112,7 @@ fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool) 
         let mid = lo + (hi - lo) / 2;
         if fits(&narrow(mid), 0, items) { hi = mid } else { lo = mid + 1 }
     }
-    let rest = full - hi - instance.kerf;
+    let rest = full - hi - instance.spacing;
     // A band leaving less than a cut is no band: the full sheet's layouts are tried already.
     if rest <= 0 {
         return Vec::new();
@@ -121,9 +121,9 @@ fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool) 
         .into_iter()
         .map(|cut| {
             let offcut = if along_x {
-                Cut { x: inner.x + hi + instance.kerf, y: inner.y, length: rest, width: across, content: Content::Offcut }
+                Cut { x: inner.x + hi + instance.spacing, y: inner.y, length: rest, width: across, content: Content::Offcut }
             } else {
-                Cut { x: inner.x, y: inner.y + hi + instance.kerf, length: across, width: rest, content: Content::Offcut }
+                Cut { x: inner.x, y: inner.y + hi + instance.spacing, length: across, width: rest, content: Content::Offcut }
             };
             Cut { x: inner.x, y: inner.y, length: inner.l, width: inner.w, content: Content::Split { along_x, parts: vec![cut, offcut] } }
         })
@@ -136,13 +136,13 @@ mod tests {
 
     #[test]
     fn the_pieces_are_squeezed_into_a_band_for_one_offcut() {
-        // Three 1568 or 1535 × 510 pieces on a 2520 × 1870 sheet, trimmed by 15, a kerf of 5:
+        // Three 1568 or 1535 × 510 pieces on a 2520 × 1870 sheet, trimmed by 15, a spacing of 5:
         // stacked in a 1568 band along the length, they leave one 932 × 1855 offcut, past the far
         // trims (OpenCutList's plan of this cut list).
         let inst = SheetInstance {
             stock: vec![SheetStock::format(25200, 18700)],
-            kerf: 50,
-            trim: 150,
+            spacing: 50,
+            margin: 150,
             stages: Some(3),
             first_cuts: FirstCuts::Any,
             keep: Some((0, 0)),
