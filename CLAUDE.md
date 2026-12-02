@@ -27,6 +27,12 @@ Skraft takes the crate `skraft-packing` by a git dependency pinned to a commit. 
 and Skraft moves its pin in the same breath. Prices and standard sizes are the material's, in
 Skraft's model (its decision 0064): here, a stock has one integer cost, nothing more.
 
+**Its version is its own**, never aligned with Skraft's: semver from `0.0.1`, the minor going up
+when the public API breaks. Skraft's numbers mean other things (`0.0.x` its testers' builds,
+`0.1.0` its file format locked) that a solver library never passes through. No tags while
+Skraft pins a commit and the crate is not published: Skraft's commit `Packing: take the solvers
+at <rev>` says which solvers ship in which build.
+
 ## Experiments
 
 An idea for the solvers is an experiment until the bench says otherwise:
