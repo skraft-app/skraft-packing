@@ -238,6 +238,7 @@ mod tests {
             margin: 0,
             stages: None,
             first_cuts: super::super::FirstCuts::Any,
+            skip_first_stage: false,
             keep: None,
             items: items.iter().map(|&(length, width, copies, rotate)| SheetItem { length, width, copies, rotate }).collect(),
         }

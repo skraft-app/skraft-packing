@@ -282,6 +282,8 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
         margin,
         stages: parameters["number_of_stages"].as_u64().map(|n| n as u32),
         first_cuts,
+        // As PackingSolver, whose plans are the reference: its first stage may have no cut.
+        skip_first_stage: true,
         keep,
         items,
     };

@@ -37,6 +37,9 @@ pub enum PackingError {
     /// A sheet's tree has more stages of cuts than allowed, or a cut past the last stage that
     /// is not a recut.
     TooManyStages { bin: usize },
+    /// A sheet's first cuts run against `first_cuts`, the first stage left without a cut
+    /// although no piece spans the sheet (`skip_first_stage` off).
+    WrongFirstCuts { bin: usize },
     /// The stock runs out before every piece is placed.
     NotEnoughStock,
     /// A plan uses more copies of the stock than there are.

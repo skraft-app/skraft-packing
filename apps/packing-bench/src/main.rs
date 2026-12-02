@@ -499,6 +499,8 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     margin: 0,
                     stages,
                     first_cuts: first,
+                    // The best known values count a first stage without a cut.
+                    skip_first_stage: true,
                     keep: None,
                     items: items
                         .iter()

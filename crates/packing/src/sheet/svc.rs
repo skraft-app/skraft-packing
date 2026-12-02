@@ -838,6 +838,7 @@ mod tests {
             margin: 0,
             stages: Some(3),
             first_cuts: FirstCuts::AcrossWidth,
+            skip_first_stage: false,
             keep: None,
             items: [(5, 6), (4, 3), (5, 10)].map(|(length, width)| SheetItem { length, width, copies: 1, rotate: false }).to_vec(),
         };
@@ -863,6 +864,7 @@ mod tests {
             margin: 0,
             stages: None,
             first_cuts: FirstCuts::AcrossWidth,
+            skip_first_stage: false,
             keep: None,
             items: [(6, 4, 1), (3, 7, 1), (3, 3, 2)]
                 .map(|(length, width, copies)| SheetItem { length, width, copies, rotate: false })
@@ -889,6 +891,7 @@ mod tests {
             margin: 15,
             stages: Some(3),
             first_cuts: FirstCuts::Any,
+            skip_first_stage: false,
             keep: None,
             items: vec![SheetItem { length: 477, width: 378, copies: 10, rotate: true }],
         };

@@ -188,6 +188,7 @@ mod tests {
             margin: 0,
             stages: None,
             first_cuts: FirstCuts::Any,
+            skip_first_stage: false,
             keep: None,
             items: vec![SheetItem { length: 5, width: 5, copies: 4, rotate: false }],
         };

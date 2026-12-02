@@ -393,6 +393,7 @@ mod tests {
             margin: 0,
             stages: Some(3),
             first_cuts: FirstCuts::AcrossWidth,
+            skip_first_stage: false,
             keep: None,
             items: vec![
                 SheetItem { length: 60, width: 60, copies: 1, rotate: false },
@@ -415,6 +416,7 @@ mod tests {
             margin: 0,
             stages: Some(3),
             first_cuts: FirstCuts::Any,
+            skip_first_stage: false,
             keep: Some((0, 0)),
             items: vec![SheetItem { length: 50, width: 50, copies: 3, rotate: false }; 2],
         };
@@ -452,6 +454,7 @@ mod tests {
                 margin,
                 stages: [Some(2), Some(3), None][round % 3],
                 first_cuts: [FirstCuts::Any, FirstCuts::AcrossLength, FirstCuts::AcrossWidth][round / 3 % 3],
+                skip_first_stage: false,
                 keep: None,
                 items,
             };

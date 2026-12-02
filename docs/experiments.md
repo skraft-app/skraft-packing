@@ -412,3 +412,17 @@ Mean 0.10 s, at most 1.36 s.
 [0001](decisions/0001-our-own-solver-measured-against-packingsolver.md)'s thresholds are met,
 narrowly: 98.4 % at PackingSolver's cost, never two above, under 2 s. Skraft can offer the type;
 a free search would win the two sheets left, the question of 0004.
+
+## 2026-12-02 — Sheets: the first cuts strictly the way set — kept
+
+Skraft's issue #25: asked for first cuts across the width, a plan cut the sheet in columns
+first, valid only by counting a first stage without a cut (the literature's convention). With a
+way set, a sheet's root split now runs that way, unless one of its parts is a piece — spanning
+the sheet across the first cuts, it leaves no room for one; `skip_first_stage` keeps the old
+rule, and the bench keeps it for its references.
+
+Neutral where kept: training half, seed 1, 3NHO, 3NHR, the four 3H sets and the real sheet cut
+lists against the previous commit: the same cost on all 696 instances, the same workshop
+figures. The price of the strict rule, the same runs with it on: 3NHO 26 → 33 sheets above the
+best known values (8 instances one sheet worse, 1 better), 3NHR 21 → 24 (3 worse), the 3H sets
+and the real cut lists unchanged — but only 4 of the 354 real lists set a way.
