@@ -283,7 +283,12 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
         spacing: units.length(&parameters["cut_thickness"]),
         margin,
         // As PackingSolver, whose solutions are the reference: its first stage may have no cut.
-        rules: Guillotine { stages: parameters["number_of_stages"].as_u64().map(|n| n as u32), first_cuts, skip_first_stage: true },
+        rules: Guillotine {
+            stages: parameters["number_of_stages"].as_u64().map(|n| n as u32),
+            first_cuts,
+            skip_first_stage: true,
+            ..Guillotine::default()
+        },
         keep,
         items,
     };

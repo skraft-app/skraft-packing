@@ -72,7 +72,7 @@ impl Instance<Rectangle> {
             margin: self.margin,
             keep: self.keep,
             items: self.items.clone(),
-            rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false },
+            rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false, ..Guillotine::default() },
         }
     }
 }

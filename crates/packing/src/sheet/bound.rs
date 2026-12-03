@@ -241,7 +241,7 @@ mod tests {
             stock: vec![SheetStock::format(length, width)],
             spacing,
             margin: 0,
-            rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false },
+            rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false, ..Guillotine::default() },
             keep: None,
             items: items.iter().map(|&(length, width, copies, rotate)| RectItem { length, width, copies, rotate }).collect(),
         }

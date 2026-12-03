@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/guillotine.rs, crates/packing/src/sheet/guillotine/ruin.rs, crates/packing/src/sheet/guillotine/svc.rs, crates/packing/src/sheet/guillotine/last.rs, crates/packing/src/sheet/guillotine/polish.rs, crates/packing/src/sheet/guillotine/strips.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, crates/packing/src/sheet/rectangle.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/guillotine.rs, crates/packing/src/sheet/guillotine/ruin.rs, crates/packing/src/sheet/guillotine/svc.rs, crates/packing/src/sheet/guillotine/last.rs, crates/packing/src/sheet/guillotine/polish.rs, crates/packing/src/sheet/guillotine/order.rs, crates/packing/src/sheet/guillotine/strips.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, crates/packing/src/sheet/rectangle.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
 ---
 
 # Cutting and packing
@@ -158,6 +158,16 @@ quarter turn only when `rotate` allows it, which is how the grain is respected.
   waste again. The greedy keeps, with each free rectangle, the way and stage of the series that
   made it. A piece goes into it only by a layout that keeps within the stages: the one its
   `Split` prefers, else the other way. A recut's rest is not a free rectangle.
+- **The order of the stages' parts** (`order`: `StageOrder`, OpenCutList's « levels sorting »;
+  `sheet/guillotine/order.rs`): once the solution is found, the parts of every split — strips,
+  stacks, pieces in a stack — as the solver laid them (`Solver`), the largest along the split
+  first (`Size`) or the densest (`Density`: their pieces' area over theirs), the other key on a
+  tie, then the solver's order; the offcuts always last. The parts are laid again one after the
+  other from the split's start: the cuts stay guillotine, at the same stages, as many, and a
+  gap the solver left between two parts goes past the last. **Known limit**: with a margin, an
+  offcut reaching the far edge runs on through the trim; a part moved off that edge loses it
+  (on random instances, a third of `Size`'s solutions keep up to 4 % less offcut value,
+  `Density`'s rarely).
 
 - **Guillotine solutions**: each cut runs straight across the piece it splits, as a panel saw does,
   with no limit on the number of stages.
