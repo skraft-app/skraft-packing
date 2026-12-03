@@ -1,7 +1,8 @@
 //! The parts of each split put in the order the rules ask (`StageOrder`), once the solution is
 //! found, by PackingSolver's criteria (its `sort_subplates`; docs/model/packing.md#sheets). The
 //! parts of a split span its rectangle the other way: laid again one after the other from its
-//! start, in any order, the cuts stay guillotine, at the same stages, as many.
+//! start, in any order, the cuts stay guillotine, at the same stages, as many. One exception to
+//! PackingSolver: a part holding an offcut along the far edge stays there.
 
 use std::cmp::Ordering;
 
@@ -15,7 +16,8 @@ pub(super) fn order_stages(instance: &Instance<Guillotine>, solution: &mut Solut
         return;
     }
     for bin in &mut solution.bins {
-        order_cut(instance, order, &mut bin.layout);
+        let inner = instance.inner(bin.stock);
+        order_cut(instance, order, (inner.x + inner.l, inner.y + inner.w), &mut bin.layout);
     }
 }
 
@@ -32,9 +34,23 @@ struct Measure {
     area: i128,
 }
 
-/// Orders the tree under `cut`, its parts' trees first; returns its measure.
-fn order_cut(instance: &Instance<Guillotine>, order: StageOrder, cut: &mut Cut) -> Measure {
+/// Whether the tree holds an offcut reaching `far` along `x` (`along_x`) or `y`.
+fn offcut_at(cut: &Cut, along_x: bool, far: Length) -> bool {
+    match &cut.content {
+        Content::Offcut => (if along_x { cut.x + cut.length } else { cut.y + cut.width }) == far,
+        Content::Piece { .. } => false,
+        Content::Split { parts, .. } => parts.iter().any(|p| offcut_at(p, along_x, far)),
+    }
+}
+
+/// Orders the tree under `cut`, its parts' trees first; returns its measure. `far`: the usable
+/// rectangle's far edges, along `x` and `y`. The last part of a split, when it holds an offcut
+/// along the far edge, stays last where it is: the offcut keeps running on through the trim, and
+/// the sheet's leftover stays whole at its end (PackingSolver drops the offcuts and lays them past
+/// the last part, but our trees may hold one in a strip).
+fn order_cut(instance: &Instance<Guillotine>, order: StageOrder, far: (Length, Length), cut: &mut Cut) -> Measure {
     let area = i128::from(cut.length) * i128::from(cut.width);
+    let (origin_x, origin_y) = (cut.x, cut.y);
     let Content::Split { along_x, parts } = &mut cut.content else {
         return match cut.content {
             Content::Piece { .. } => Measure { x: cut.length, y: cut.width, waste: 0, area },
@@ -43,11 +59,16 @@ fn order_cut(instance: &Instance<Guillotine>, order: StageOrder, cut: &mut Cut) 
     };
     let along_x = *along_x;
     let along = |c: &Cut| if along_x { c.length } else { c.width };
+    let start = |c: &Cut| if along_x { c.x } else { c.y };
     let (size, across) = if along_x { (cut.length, cut.width) } else { (cut.width, cut.length) };
+    let edge = if along_x { far.0 } else { far.1 };
+    let kept =
+        parts.last().filter(|last| last.content != Content::Offcut && start(last) + along(last) == edge && offcut_at(last, along_x, edge));
+    let kept = kept.is_some() && parts.len() > 1;
     let mut keyed: Vec<(Measure, bool, Cut)> = parts
         .drain(..)
         .map(|mut part| {
-            let measure = order_cut(instance, order, &mut part);
+            let measure = order_cut(instance, order, far, &mut part);
             let offcut = part.content == Content::Offcut;
             (measure, offcut, part)
         })
@@ -65,6 +86,7 @@ fn order_cut(instance: &Instance<Guillotine>, order: StageOrder, cut: &mut Cut) 
         }
         measure.waste += m.waste;
     }
+    let last = if kept { keyed.pop() } else { None };
     // Lengths 1 and 2: along the split and across it. Stable: on a tie, the solver's order.
     let lengths = |m: &Measure| if along_x { (m.x, m.y) } else { (m.y, m.x) };
     keyed.sort_by(|(a, a_off, _), (b, b_off, _)| {
@@ -78,9 +100,9 @@ fn order_cut(instance: &Instance<Guillotine>, order: StageOrder, cut: &mut Cut) 
             StageOrder::Density => density.then(b2.cmp(&a2)).then(b1.cmp(&a1)),
         })
     });
-    let mut next = if along_x { cut.x } else { cut.y };
+    let mut next = if along_x { origin_x } else { origin_y };
     for (_, _, mut part) in keyed {
-        let at = if along_x { part.x } else { part.y };
+        let at = start(&part);
         if along_x {
             part.shift(next - at, 0);
         } else {
@@ -89,6 +111,8 @@ fn order_cut(instance: &Instance<Guillotine>, order: StageOrder, cut: &mut Cut) 
         next += along(&part) + instance.spacing;
         parts.push(part);
     }
+    // Where it was, against the edge: a gap the others leave is before it.
+    parts.extend(last.map(|(_, _, part)| part));
     measure
 }
 
@@ -188,6 +212,32 @@ mod tests {
     }
 
     #[test]
+    fn an_offcut_along_the_far_edge_stays_there() {
+        // A sheet of 1020 × 520, margin 10: a piece 400 × 500, then a stack of 600 holding a piece
+        // 600 × 200 and an offcut against the far edges. By size the stack would go first; it
+        // stays last, its offcut 610 × 310 through the trims.
+        let item = |length, width| RectItem { length, width, copies: 1, rotate: false };
+        let instance = Instance {
+            stock: vec![SheetStock::format(1020, 520)],
+            spacing: 0,
+            margin: 10,
+            keep: Some((0, 0)),
+            items: vec![item(400, 500), item(600, 200)],
+            rules: Guillotine { order: StageOrder::Size, ..Guillotine::default() },
+        };
+        let piece = |item| Content::Piece { item, turned: false };
+        let stack =
+            Content::Split { along_x: false, parts: vec![leaf(410, 10, 600, 200, piece(1)), leaf(410, 210, 600, 300, Content::Offcut)] };
+        let parts = vec![leaf(10, 10, 400, 500, piece(0)), leaf(410, 10, 600, 500, stack)];
+        let found = Solution { bins: vec![Bin { stock: 0, layout: leaf(10, 10, 1000, 500, Content::Split { along_x: true, parts }) }] };
+        let mut ordered = found.clone();
+        order_stages(&instance, &mut ordered);
+        check(&instance, &ordered).unwrap();
+        assert_eq!(ordered, found);
+        assert_eq!(instance.kept_value(&ordered), instance.kept_value(&found));
+    }
+
+    #[test]
     fn as_found_by_the_solver() {
         let (instance, mut solution) = strip(StageOrder::Solver);
         let found = solution.clone();
@@ -231,6 +281,8 @@ mod tests {
                 let mut ordered = found.clone();
                 order_stages(&instance, &mut ordered);
                 check(&instance, &ordered).unwrap();
+                // The offcuts along the far edges stay there: none loses its trims.
+                assert!(instance.kept_value(&ordered) >= instance.kept_value(&found));
                 for (a, b) in found.bins.iter().zip(&ordered.bins) {
                     assert_eq!(a.layout.cuts().len(), b.layout.cuts().len());
                 }

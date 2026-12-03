@@ -168,11 +168,13 @@ quarter turn only when `rotate` allows it, which is how the grain is respected.
   none. Its waste is its offcuts' areas and what its splits leave past their last part. The
   offcuts always last. The parts are laid again one after the other from the split's start: the
   cuts stay guillotine, at the same stages, as many, and a gap the solver left between two parts
-  goes past the last. **Why** PackingSolver's measures: a strip deep for the offcut it holds is
-  as large as its pieces, as OpenCutList shows it. **Known limit**: with a margin, an offcut
-  reaching the far edge runs on through the trim; a part moved off that edge loses it (on
-  random instances, a third of `Size`'s solutions keep up to 4 % less offcut value,
-  `Density`'s rarely).
+  goes past the last. One exception to PackingSolver's: the last part of a split, when it holds an
+  offcut along the sheet's far edge that way, stays last, where it is. **Why** PackingSolver's
+  measures: a strip deep for the offcut it holds is as large as its pieces, as OpenCutList shows
+  it. **Why** the exception: PackingSolver drops the offcuts and lays them past the last part,
+  but our trees may hold one in a strip; moved off the far edge, it lost its run through the
+  trim (on random instances, a third of `Size`'s solutions kept up to 4 % less offcut value)
+  and the sheet's leftover left its end. Now no solution keeps less.
 
 - **Guillotine solutions**: each cut runs straight across the piece it splits, as a panel saw does,
   with no limit on the number of stages.
