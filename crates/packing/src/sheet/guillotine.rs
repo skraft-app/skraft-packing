@@ -4,7 +4,6 @@
 //! A part may be turned a quarter turn when its grain allows it (`RectItem::rotate`). A plan is
 //! each sheet's cut tree (decision 0002): the placements follow from it.
 
-mod bound;
 mod last;
 mod polish;
 mod ruin;
@@ -347,7 +346,7 @@ impl Instance<Guillotine> {
 /// The fewest sheets any plan needs: the best of Martello and Vigo's projections and L2, and
 /// of the area bounds through Fekete and Schepers' dual feasible functions (`sheet/bound.rs`).
 pub(crate) fn lower_bound(instance: &Instance<Guillotine>) -> u64 {
-    bound::lower_bound(instance)
+    super::bound::lower_bound(instance)
 }
 
 /// The order the greedy places the pieces in, largest first by this measure.

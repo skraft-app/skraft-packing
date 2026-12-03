@@ -1,9 +1,11 @@
 //! Parts on sheets: what every problem on sheets shares, the stock, and what those laying
-//! rectangles share, the items and their placements (decision 0005). Each problem is a module
-//! of its own: cut by guillotine cuts (`guillotine`), laid freely (`rectangle`).
+//! rectangles share, the items, their placements and their lower bound (decision 0005). Each
+//! problem is a module of its own: cut by guillotine cuts (`guillotine`), laid freely
+//! (`rectangle`).
 //!
 //! `x` runs along the sheet's length, `y` along its width.
 
+mod bound;
 pub mod guillotine;
 pub mod rectangle;
 

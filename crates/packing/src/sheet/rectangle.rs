@@ -90,10 +90,10 @@ fn solve_with(instance: &Instance<Rectangle>, settings: &RectangleSettings) -> R
     Ok(guillotine::solve_with(&instance.guillotine(), &settings.guillotine)?.into())
 }
 
-/// The fewest sheets of one format any plan takes: the guillotine's bounds, none of which
-/// assumes the guillotine (docs/model/packing.md#free-placement).
+/// The fewest sheets of one format any plan takes: every rectangle's bounds
+/// (docs/model/packing.md#free-placement).
 fn lower_bound(instance: &Instance<Rectangle>) -> u64 {
-    guillotine::lower_bound(&instance.guillotine())
+    super::bound::lower_bound(instance)
 }
 
 /// The least any plan costs, as `guillotine::cost_bound`.

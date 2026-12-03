@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/guillotine.rs, crates/packing/src/sheet/guillotine/ruin.rs, crates/packing/src/sheet/guillotine/svc.rs, crates/packing/src/sheet/guillotine/last.rs, crates/packing/src/sheet/guillotine/polish.rs, crates/packing/src/sheet/guillotine/strips.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/guillotine/bound.rs, crates/packing/src/sheet/rectangle.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/guillotine.rs, crates/packing/src/sheet/guillotine/ruin.rs, crates/packing/src/sheet/guillotine/svc.rs, crates/packing/src/sheet/guillotine/last.rs, crates/packing/src/sheet/guillotine/polish.rs, crates/packing/src/sheet/guillotine/strips.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, crates/packing/src/sheet/rectangle.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
 ---
 
 # Cutting plans
@@ -116,8 +116,8 @@ plan holds its pieces with their offsets, the first after the margin.
 ### Sheets
 
 `sheet` holds what the problems on sheets share ([0005](../decisions/0005-one-instance-for-every-problem.md)):
-the stock (`SheetStock`), the rectangles wanted (`RectItem`) and their placements
-(`Placement`). Each problem is a module of its own: cut by guillotine cuts
+the stock (`SheetStock`), the rectangles wanted (`RectItem`), their placements (`Placement`) and
+their lower bound. Each problem is a module of its own: cut by guillotine cuts
 (`sheet::guillotine`, below), laid freely (`sheet::rectangle`, [free placement](#free-placement)).
 **Why**: the stock first, a bar or a sheet, then the way the parts are laid, as PackingSolver's
 and Skraft's problem types.
@@ -281,7 +281,7 @@ quarter turn only when `rotate` allows it, which is how the grain is respected.
   lower bound searches until one of these limits. **Why** fewer attempts at the bound: on the
   real cut lists, the search then only improves the offcuts, the polish does it better, and
   the attempts took most of the time (mean 221 → 73 ms, the same offcuts and cuts).
-- **Lower bound** on the sheets (`sheet/guillotine/bound.rs`): the best of four classic bounds, all in
+- **Lower bound** on the sheets (`sheet/bound.rs`, every rectangle problem's): the best of four classic bounds, all in
   integers, on the smallest sheet every stock fits in. Each is valid with the spacing, every size
   grown by it, the sheet's too. A piece that may turn counts in
   a class only if it belongs there either way.
@@ -316,8 +316,9 @@ margin and grown by the spacing).
   measure. Its settings are its own (`RectangleSettings`), today the guillotine's search's alone: a
   caller does not depend on how « Rectangle » is solved
   ([0005](../decisions/0005-one-instance-for-every-problem.md)).
-- **The bounds are the guillotine's** (`lower_bound`, `cost_bound`): area, L2, the dual
-  feasible functions and the pieces no two of which share a sheet assume no guillotine.
+- **The lower bound is every rectangle problem's** (`sheet/bound.rs`): area, L2, the dual
+  feasible functions and the pieces no two of which share a sheet assume no guillotine. The cost
+  bound is the guillotine's, on the same stock and items.
 
 ### The checker
 
