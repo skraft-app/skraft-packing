@@ -47,6 +47,10 @@ impl Problem for Linear {
     fn cost_bound(instance: &Instance<Linear>) -> Cost {
         cost_bound(instance)
     }
+
+    fn filled(instance: &Instance<Linear>, layout: &Vec<Piece>) -> i64 {
+        layout.iter().map(|piece| instance.items[piece.item].length).sum()
+    }
 }
 
 /// A bar on the shelves.
@@ -77,6 +81,10 @@ impl LinearStock {
 impl Stock for LinearStock {
     fn cost(&self) -> Cost {
         LinearStock::cost(self)
+    }
+
+    fn is_offcut(&self) -> bool {
+        self.offcut
     }
 }
 
@@ -501,6 +509,23 @@ mod tests {
         let kept = kept_offcuts(&inst, &solution);
         assert_eq!(kept.iter().map(|o| o.length).collect::<Vec<_>>(), vec![70]);
         assert_eq!(kept_offcuts(&Instance { keep: None, ..inst }, &solution), Vec::new());
+    }
+
+    #[test]
+    fn bins_in_the_workshops_order() {
+        // A cheap bar of 100 listed first, a dear one of 160, a free offcut of 40: the offcut
+        // first, then the bars in the stock's order, the fullest first (160 before 150).
+        let cheap = LinearStock { copies: Some(1), cost: Some(10), ..LinearStock::format(100) };
+        let offcut = LinearStock { length: 40, copies: Some(1), cost: None, offcut: true };
+        let inst = Instance {
+            stock: vec![cheap, LinearStock::format(160), offcut],
+            ..instance(100, 0, &[(150, 1), (90, 1), (35, 1), (40, 1), (120, 1)])
+        };
+        let solution = crate::solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(solution.bins.iter().map(|b| b.stock).collect::<Vec<_>>(), vec![2, 0, 1, 1]);
+        let fills: Vec<Length> = solution.bins.iter().map(|b| Linear::filled(&inst, &b.layout)).collect();
+        assert_eq!(fills, vec![35, 90, 160, 150]);
     }
 
     #[test]

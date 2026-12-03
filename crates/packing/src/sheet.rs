@@ -43,6 +43,10 @@ impl Stock for SheetStock {
     fn cost(&self) -> Cost {
         SheetStock::cost(self)
     }
+
+    fn is_offcut(&self) -> bool {
+        self.offcut
+    }
 }
 
 /// A rectangle wanted, `copies` times.
@@ -54,6 +58,11 @@ pub struct RectItem {
     pub copies: u32,
     /// Whether it may be turned, its length along the sheet's width.
     pub rotate: bool,
+}
+
+/// The area the placed pieces take.
+pub(crate) fn area(items: &[RectItem], placements: &[Placement]) -> i64 {
+    placements.iter().map(|p| items[p.item].length * items[p.item].width).sum()
 }
 
 impl RectItem {
