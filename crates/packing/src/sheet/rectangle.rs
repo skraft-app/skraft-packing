@@ -17,6 +17,7 @@ use crate::{Bin, Cost, Instance, Length, PackingError, Problem, Solution};
 /// Parts laid freely on sheets: no rules of its own. Two pieces are at least the spacing apart
 /// along `x` or along `y`: a tool's diameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Rectangle;
 
 impl Problem for Rectangle {

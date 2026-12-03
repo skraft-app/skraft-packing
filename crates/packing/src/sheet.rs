@@ -13,6 +13,7 @@ use crate::{Cost, Length, Stock};
 
 /// A sheet on the shelves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SheetStock {
     /// Along `x`.
     pub length: Length,
@@ -46,6 +47,7 @@ impl Stock for SheetStock {
 
 /// A rectangle wanted, `copies` times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct RectItem {
     pub length: Length,
     pub width: Length,
@@ -69,6 +71,7 @@ impl RectItem {
 
 /// A piece of a sheet: which item, its corner nearest the sheet's origin, turned or not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Placement {
     pub item: usize,
     pub x: Length,

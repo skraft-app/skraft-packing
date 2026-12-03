@@ -49,6 +49,14 @@ pub trait Stock: Debug + Clone + Copy + PartialEq + Eq {
 
 /// Pieces to cut or lay, taken from the stock.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound(
+        serialize = "P: serde::Serialize, P::Stock: serde::Serialize, P::Item: serde::Serialize, P::Keep: serde::Serialize",
+        deserialize = "P: serde::Deserialize<'de>, P::Stock: serde::Deserialize<'de>, P::Item: serde::Deserialize<'de>, P::Keep: serde::Deserialize<'de>"
+    ))
+)]
 pub struct Instance<P: Problem> {
     /// The bars or sheets that may be used: formats and offcuts.
     pub stock: Vec<P::Stock>,
@@ -79,6 +87,11 @@ impl<P: Problem> Instance<P> {
 
 /// The bins used.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound(serialize = "P::Layout: serde::Serialize", deserialize = "P::Layout: serde::Deserialize<'de>"))
+)]
 pub struct Solution<P: Problem> {
     pub bins: Vec<Bin<P>>,
 }
@@ -91,6 +104,11 @@ impl<P: Problem> Default for Solution<P> {
 
 /// A bar or a sheet used: which stock, what it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(bound(serialize = "P::Layout: serde::Serialize", deserialize = "P::Layout: serde::Deserialize<'de>"))
+)]
 pub struct Bin<P: Problem> {
     pub stock: usize,
     pub layout: P::Layout,
