@@ -39,7 +39,175 @@ pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan, tolerance: 
             .filter(|c| c.0 as f64 >= top * (1.0 - tolerance))
             .min_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
             .expect("the sheet's own layout");
-        sheet.cut = chosen.2;
+        sheet.cut = moved(instance, sheet.stock, chosen.2);
+    }
+}
+
+/// The layout improved by moving its pieces one at a time into an offcut of the sheet, the
+/// offcuts they leave merged, while a move keeps more offcut value or makes fewer cuts and
+/// worsens neither (docs/model/packing.md#sheets).
+fn moved(instance: &SheetInstance, t: usize, cut: Cut) -> Cut {
+    let score = |cut: &Cut| (instance.kept(&Sheet { stock: t, cut: cut.clone() }), cut.cuts().len());
+    let valid = |cut: &Cut| super::check_cut(instance, cut, None, 0, &mut vec![0; instance.items.len()]).is_ok();
+    let mut best = cut;
+    let mut normal = best.clone();
+    merge_offcuts(&mut normal, instance.spacing);
+    if valid(&normal) && better(score(&normal), score(&best)) {
+        best = normal;
+    }
+    for _ in 0..MOVES {
+        let current = score(&best);
+        let (mut pieces, mut offcuts) = (Vec::new(), Vec::new());
+        leaves(&best, &mut Vec::new(), &mut pieces, &mut offcuts);
+        let mut found: Option<((i128, usize), Cut)> = None;
+        for piece in &pieces {
+            let Content::Piece { item, .. } = at(&best, piece).content else { continue };
+            for offcut in &offcuts {
+                let slot = at(&best, offcut).clone();
+                for turned in instance.items[item].orientations() {
+                    for into in placed(&slot, item, turned, instance.items[item].size(turned), instance.spacing) {
+                        let mut cut = best.clone();
+                        *at_mut(&mut cut, offcut) = into;
+                        at_mut(&mut cut, piece).content = Content::Offcut;
+                        merge_offcuts(&mut cut, instance.spacing);
+                        if !valid(&cut) {
+                            continue;
+                        }
+                        let s = score(&cut);
+                        if better(s, current) && found.as_ref().is_none_or(|(f, _)| better(s, *f)) {
+                            found = Some((s, cut));
+                        }
+                    }
+                }
+            }
+        }
+        match found {
+            Some((_, cut)) => best = cut,
+            None => break,
+        }
+    }
+    best
+}
+
+/// At most so many moves on a sheet.
+const MOVES: usize = 50;
+
+/// Whether a layout of offcut value and cuts `a` beats `b`: no less value, no more cuts, and
+/// one of them strictly.
+fn better(a: (i128, usize), b: (i128, usize)) -> bool {
+    a.0 >= b.0 && a.1 <= b.1 && a != b
+}
+
+/// The paths of the tree's pieces and offcuts.
+fn leaves(cut: &Cut, path: &mut Vec<usize>, pieces: &mut Vec<Vec<usize>>, offcuts: &mut Vec<Vec<usize>>) {
+    match &cut.content {
+        Content::Piece { .. } => pieces.push(path.clone()),
+        Content::Offcut => offcuts.push(path.clone()),
+        Content::Split { parts, .. } => {
+            for (i, part) in parts.iter().enumerate() {
+                path.push(i);
+                leaves(part, path, pieces, offcuts);
+                path.pop();
+            }
+        }
+    }
+}
+
+fn at<'a>(cut: &'a Cut, path: &[usize]) -> &'a Cut {
+    path.iter().fold(cut, |c, &i| match &c.content {
+        Content::Split { parts, .. } => &parts[i],
+        _ => unreachable!("a path into a split"),
+    })
+}
+
+fn at_mut<'a>(cut: &'a mut Cut, path: &[usize]) -> &'a mut Cut {
+    path.iter().fold(cut, |c, &i| match &mut c.content {
+        Content::Split { parts, .. } => &mut parts[i],
+        _ => unreachable!("a path into a split"),
+    })
+}
+
+/// The ways a piece of `size` goes into the offcut `slot`, at its origin: cut off a strip of
+/// the slot either way first, the rest of the strip and of the slot left offcuts.
+fn placed(slot: &Cut, item: usize, turned: bool, (l, w): (Length, Length), spacing: Length) -> Vec<Cut> {
+    if l > slot.length || w > slot.width {
+        return Vec::new();
+    }
+    let piece = Cut { x: slot.x, y: slot.y, length: l, width: w, content: Content::Piece { item, turned } };
+    let row = Cut { length: slot.length, ..piece.clone() };
+    let column = Cut { width: slot.width, ..piece.clone() };
+    vec![
+        with_rest(slot, with_rest(&row, piece.clone(), true, spacing), false, spacing),
+        with_rest(slot, with_rest(&column, piece, false, spacing), true, spacing),
+    ]
+}
+
+/// `first` cut off the start of `outer` along `x` (or `y`), the rest an offcut: `first` alone
+/// when it fills `outer`.
+fn with_rest(outer: &Cut, first: Cut, along_x: bool, spacing: Length) -> Cut {
+    let (end, limit) =
+        if along_x { (first.x + first.length, outer.x + outer.length) } else { (first.y + first.width, outer.y + outer.width) };
+    if end == limit {
+        return first;
+    }
+    let rest = limit - end - spacing;
+    let mut parts = vec![first];
+    if rest > 0 {
+        let offcut = if along_x {
+            Cut { x: end + spacing, y: outer.y, length: rest, width: outer.width, content: Content::Offcut }
+        } else {
+            Cut { x: outer.x, y: end + spacing, length: outer.length, width: rest, content: Content::Offcut }
+        };
+        parts.push(offcut);
+    }
+    Cut { x: outer.x, y: outer.y, length: outer.length, width: outer.width, content: Content::Split { along_x, parts } }
+}
+
+/// A split's parts split its way joined to it, offcuts side by side made one, the last one
+/// reaching the split's end, and a split left with one offcut made an offcut.
+fn merge_offcuts(cut: &mut Cut, spacing: Length) {
+    let (x, y, length, width) = (cut.x, cut.y, cut.length, cut.width);
+    let Content::Split { along_x, parts } = &mut cut.content else { return };
+    let along_x = *along_x;
+    for part in parts.iter_mut() {
+        merge_offcuts(part, spacing);
+    }
+    let mut merged: Vec<Cut> = Vec::with_capacity(parts.len());
+    // A part split the same way is the same series of cuts: its parts join this one's.
+    let flat: Vec<Cut> = parts
+        .drain(..)
+        .flat_map(|part| match part.content {
+            Content::Split { along_x: way, parts } if way == along_x => parts,
+            _ => vec![part],
+        })
+        .collect();
+    for part in flat {
+        match merged.last_mut() {
+            Some(last) if last.content == Content::Offcut && part.content == Content::Offcut => {
+                if along_x {
+                    last.length = part.x + part.length - last.x;
+                } else {
+                    last.width = part.y + part.width - last.y;
+                }
+            }
+            _ => merged.push(part),
+        }
+    }
+    if let Some(last) = merged.last_mut()
+        && last.content == Content::Offcut
+    {
+        if along_x {
+            last.length = x + length - last.x;
+        } else {
+            last.width = y + width - last.y;
+        }
+    }
+    if let [only] = merged.as_slice()
+        && only.content == Content::Offcut
+    {
+        cut.content = Content::Offcut;
+    } else {
+        *parts = merged;
     }
 }
 
