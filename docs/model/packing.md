@@ -421,7 +421,10 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   `target/packing-bench/results.csv`. A solution that is not valid fails the run.
 - **Options**: `--first <n>` runs only the first `n` instances of each set; `--split train`
   (or `test`) every other one, the even (or odd) ones; of the real cut lists, half the
-  projects. `--passes`, `--pattern-nodes`, `--budget`
+  projects. `--jobs <n>` solves `n` instances at once, one per core by default: the solutions
+  and the workshop figures are the same, the times are not, inflated by the load and, on a
+  processor with efficiency cores, by where each instance ran; `--jobs 1` to measure them.
+  `--passes`, `--pattern-nodes`, `--budget`
   and `--local-budget` set the bars' searches, `--linear name=value` any of their settings
   (`LinearSettings`); `--guillotine name=value` any of the guillotine's settings
   (`GuillotineSettings`: the budgets and stalls, and how the searches search — the ruin and

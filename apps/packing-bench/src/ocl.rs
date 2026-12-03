@@ -52,23 +52,25 @@ pub fn run(dir: &Path, problem: &str, options: &Options) -> Result<Vec<Run>, Str
     }
     let keys: Vec<(String, String)> = lists.iter().map(|(name, json)| (name.clone(), json["input"].to_string())).collect();
     let halves = distinct(&keys);
-    let chosen = lists.into_iter().zip(halves).filter(|(_, half)| half.is_some_and(|h| options.split.is_none_or(|s| h == s)));
-    for ((name, json), _) in chosen {
-        if json["input"]["problem_type"].as_str() != Some(problem) {
-            continue;
-        }
-        let (run, compared) = match problem {
-            "rectangleguillotine" => run_sheets(&name, &json, options)?,
-            "rectangle" => (run_rectangle(&name, &json, options)?, None),
-            _ => (run_bars(&name, &json, options)?, None),
-        };
+    let chosen: Vec<(String, Value)> = lists
+        .into_iter()
+        .zip(halves)
+        .filter(|(_, half)| half.is_some_and(|h| options.split.is_none_or(|s| h == s)))
+        .map(|(list, _)| list)
+        .filter(|(_, json)| json["input"]["problem_type"].as_str() == Some(problem))
+        .take(options.first)
+        .collect();
+    let done = crate::parallel(&chosen, options.jobs, |(name, json)| match problem {
+        "rectangleguillotine" => run_sheets(name, json, options),
+        "rectangle" => Ok((run_rectangle(name, json, options)?, None)),
+        _ => Ok((run_bars(name, json, options)?, None)),
+    });
+    for ((name, _), result) in chosen.iter().zip(done) {
+        let (run, compared) = result?;
         if let Some((ours, ocl)) = compared {
             workshop.push((name.clone(), ours, ocl));
         }
         runs.push(run);
-        if runs.len() >= options.first {
-            break;
-        }
     }
     if !workshop.is_empty() {
         print_workshop(&workshop, &options.workshop);

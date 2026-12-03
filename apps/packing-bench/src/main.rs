@@ -15,7 +15,9 @@
 //! `--guillotine-svc-passes`, `--guillotine-svc-budget`, `--guillotine-last-budget`, or any of
 //! `GuillotineSettings`' fields by `--guillotine name=value`; `--split train|test` runs every other
 //! instance of each set, the even or the odd ones — of the real cut lists, half the projects
-//! (`scripts/packing-tune.py` tunes the settings on the former, tests them on the latter).
+//! (`scripts/packing-tune.py` tunes the settings on the former, tests them on the latter);
+//! `--jobs <n>` solves `n` instances at once (default: one per core; `--jobs 1` for times that
+//! mean something).
 //!
 //! Each solution is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
@@ -27,6 +29,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use skraft_packing::Instance;
@@ -183,6 +186,8 @@ struct Options {
     guillotine: GuillotineSettings,
     /// Where the real cut lists' workshop figures go, next to `--out`.
     workshop: PathBuf,
+    /// How many instances are solved at once.
+    jobs: usize,
 }
 
 /// A setting's name and value, from `name=value`.
@@ -280,6 +285,7 @@ fn main() -> ExitCode {
         linear: LinearSettings::default(),
         guillotine: GuillotineSettings::default(),
         workshop: PathBuf::new(),
+        jobs: std::thread::available_parallelism().map_or(1, |n| n.get()),
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -287,6 +293,7 @@ fn main() -> ExitCode {
             "--data" => data = args.next().map(PathBuf::from).unwrap_or(data),
             "--out" => out = args.next().map(PathBuf::from).unwrap_or(out),
             "--first" => options.first = number(args.next()),
+            "--jobs" => options.jobs = number::<usize>(args.next()).max(1),
             "--split" => {
                 options.split = match args.next().as_deref() {
                     Some("train") => Some(0),
@@ -321,7 +328,7 @@ fn main() -> ExitCode {
             "--guillotine-last-budget" => options.guillotine.last_budget = number(args.next()),
             "-h" | "--help" => {
                 eprintln!(
-                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] [--split train|test] [--linear name=value]… [--guillotine name=value]… \
+                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] [--split train|test] [--jobs <n>] [--linear name=value]… [--guillotine name=value]… \
                      [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--guillotine-budget <n>] [--guillotine-stall <n>] [--guillotine-stall-at-bound <n>] [--guillotine-svc-passes <n>] [--guillotine-svc-budget <n>] [--guillotine-last-budget <n>] [set…]"
                 );
                 eprintln!("sets: {}", SETS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
@@ -370,6 +377,9 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     println!("per instance: {}", out.display());
+    if options.jobs > 1 {
+        println!("{} instances solved at once: the times are under load (--jobs 1 to measure them)", options.jobs);
+    }
     ExitCode::SUCCESS
 }
 
@@ -432,136 +442,150 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                 .collect()
         }
     };
-    let mut runs = Vec::with_capacity(instances.len());
     let split = |i: &usize| options.split.is_none_or(|s| i % 2 == s);
-    let chosen = instances.into_iter().enumerate().filter(|(i, _)| split(i)).map(|(_, x)| x);
-    for (instance, base, best_known) in chosen.take(options.first) {
-        let items = read_csv(&with_suffix(&base, "_items.csv"))?;
-        let bins = read_csv(&with_suffix(&base, "_bins.csv"))?;
-        let bin = bins.first().ok_or_else(|| format!("{instance}: no bin"))?;
-        let run = match set.kind {
-            Kind::Linear => {
-                let inst = Instance {
-                    stock: vec![LinearStock::format(field(bin, "X", &instance)?)],
-                    spacing: 0,
-                    margin: 0,
-                    keep: None,
-                    items: items
-                        .iter()
-                        .map(|row| Ok(LinearItem { length: field(row, "X", &instance)?, copies: copies(row) }))
-                        .collect::<Result<_, String>>()?,
-                    rules: Linear,
-                };
-                let start = Instant::now();
-                let solution = skraft_packing::solve_with(&inst, &options.linear).map_err(|e| format!("{instance}: {e:?}"))?;
-                let millis = start.elapsed().as_secs_f64() * 1e3;
-                skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
-                Run {
-                    instance,
-                    best_known,
-                    bound: skraft_packing::lower_bound(&inst),
-                    ours: solution.bins.len() as u64,
-                    millis,
-                    costed: false,
-                }
-            }
-            Kind::Ocl { .. } => unreachable!("run by ocl::run"),
-            Kind::Rectangle { rotate } => {
-                let inst = Instance {
-                    stock: vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)],
-                    spacing: 0,
-                    margin: 0,
-                    keep: None,
-                    items: items
-                        .iter()
-                        .map(|row| {
-                            Ok(RectItem {
-                                length: field(row, "WIDTH", &instance)?,
-                                width: field(row, "HEIGHT", &instance)?,
-                                copies: copies(row),
-                                rotate,
-                            })
-                        })
-                        .collect::<Result<_, String>>()?,
-                    rules: Rectangle,
-                };
-                let start = Instant::now();
-                let solution = skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.guillotine })
-                    .map_err(|e| format!("{instance}: {e:?}"))?;
-                let millis = start.elapsed().as_secs_f64() * 1e3;
-                skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
-                Run {
-                    instance,
-                    best_known,
-                    bound: skraft_packing::lower_bound(&inst),
-                    ours: solution.bins.len() as u64,
-                    millis,
-                    costed: false,
-                }
-            }
-            Kind::Sheet { rotate, stages, first, costed } => {
-                let stock = if costed {
-                    bins.iter()
-                        .map(|row| {
-                            Ok(SheetStock {
-                                cost: Some(field(row, "COST", &instance)?),
-                                ..SheetStock::format(field(row, "WIDTH", &instance)?, field(row, "HEIGHT", &instance)?)
-                            })
-                        })
-                        .collect::<Result<_, String>>()?
-                } else {
-                    vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)]
-                };
-                let inst = Instance {
-                    stock,
-                    spacing: 0,
-                    margin: 0,
-                    // The best known values count a first stage without a cut.
-                    rules: Guillotine { stages, first_cuts: first, skip_first_stage: true, ..Guillotine::default() },
-                    keep: None,
-                    items: items
-                        .iter()
-                        .map(|row| {
-                            Ok(RectItem {
-                                length: field(row, "WIDTH", &instance)?,
-                                width: field(row, "HEIGHT", &instance)?,
-                                copies: copies(row),
-                                rotate,
-                            })
-                        })
-                        .collect::<Result<_, String>>()?,
-                };
-                let start = Instant::now();
-                let solution = skraft_packing::solve_with(&inst, &options.guillotine).map_err(|e| format!("{instance}: {e:?}"))?;
-                let millis = start.elapsed().as_secs_f64() * 1e3;
-                skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
-                if costed {
-                    Run {
-                        instance,
-                        best_known,
-                        bound: skraft_packing::cost_bound(&inst) as u64,
-                        ours: inst.cost(&solution) as u64,
-                        millis,
-                        costed,
-                    }
-                } else {
-                    Run {
-                        instance,
-                        best_known,
-                        bound: skraft_packing::lower_bound(&inst),
-                        ours: solution.bins.len() as u64,
-                        millis,
-                        costed,
-                    }
-                }
+    let chosen: Vec<_> = instances.into_iter().enumerate().filter(|(i, _)| split(i)).map(|(_, x)| x).take(options.first).collect();
+    let runs = parallel(&chosen, options.jobs, |(instance, base, best_known)| {
+        run_instance(set.kind, instance.clone(), base, *best_known, options)
+    });
+    runs.into_iter().collect()
+}
+
+/// Runs `f` on each of `inputs`, `jobs` at a time, the results in the inputs' order. A solve
+/// depends on nothing but its instance and settings: run at once, the solutions are the same,
+/// only their times are not (docs/model/packing.md#bench).
+pub fn parallel<T: Sync, R: Send>(inputs: &[T], jobs: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    if jobs <= 1 || inputs.len() <= 1 {
+        return inputs.iter().map(f).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let mut results: Vec<Option<R>> = inputs.iter().map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let worker = || {
+            let mut done = Vec::new();
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(input) = inputs.get(i) else { break done };
+                done.push((i, f(input)));
             }
         };
-        if run.ours < run.bound || run.best_known.is_some_and(|best| run.bound > best) {
-            return Err(format!("{}: a solution or a best known value below the bound", run.instance));
+        let workers: Vec<_> = (0..jobs.min(inputs.len()))
+            // The main thread's stack: the searches recurse.
+            .map(|_| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(scope, worker).expect("a thread"))
+            .collect();
+        for handle in workers {
+            for (i, result) in handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)) {
+                results[i] = Some(result);
+            }
         }
-        runs.push(run);
+    });
+    results.into_iter().map(|r| r.expect("every input run")).collect()
+}
+
+/// One instance of the literature's, solved, checked and measured.
+fn run_instance(kind: Kind, instance: String, base: &Path, best_known: Option<u64>, options: &Options) -> Result<Run, String> {
+    let items = read_csv(&with_suffix(&base, "_items.csv"))?;
+    let bins = read_csv(&with_suffix(&base, "_bins.csv"))?;
+    let bin = bins.first().ok_or_else(|| format!("{instance}: no bin"))?;
+    let run = match kind {
+        Kind::Linear => {
+            let inst = Instance {
+                stock: vec![LinearStock::format(field(bin, "X", &instance)?)],
+                spacing: 0,
+                margin: 0,
+                keep: None,
+                items: items
+                    .iter()
+                    .map(|row| Ok(LinearItem { length: field(row, "X", &instance)?, copies: copies(row) }))
+                    .collect::<Result<_, String>>()?,
+                rules: Linear,
+            };
+            let start = Instant::now();
+            let solution = skraft_packing::solve_with(&inst, &options.linear).map_err(|e| format!("{instance}: {e:?}"))?;
+            let millis = start.elapsed().as_secs_f64() * 1e3;
+            skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
+            Run { instance, best_known, bound: skraft_packing::lower_bound(&inst), ours: solution.bins.len() as u64, millis, costed: false }
+        }
+        Kind::Ocl { .. } => unreachable!("run by ocl::run"),
+        Kind::Rectangle { rotate } => {
+            let inst = Instance {
+                stock: vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)],
+                spacing: 0,
+                margin: 0,
+                keep: None,
+                items: items
+                    .iter()
+                    .map(|row| {
+                        Ok(RectItem {
+                            length: field(row, "WIDTH", &instance)?,
+                            width: field(row, "HEIGHT", &instance)?,
+                            copies: copies(row),
+                            rotate,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+                rules: Rectangle,
+            };
+            let start = Instant::now();
+            let solution = skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.guillotine })
+                .map_err(|e| format!("{instance}: {e:?}"))?;
+            let millis = start.elapsed().as_secs_f64() * 1e3;
+            skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
+            Run { instance, best_known, bound: skraft_packing::lower_bound(&inst), ours: solution.bins.len() as u64, millis, costed: false }
+        }
+        Kind::Sheet { rotate, stages, first, costed } => {
+            let stock = if costed {
+                bins.iter()
+                    .map(|row| {
+                        Ok(SheetStock {
+                            cost: Some(field(row, "COST", &instance)?),
+                            ..SheetStock::format(field(row, "WIDTH", &instance)?, field(row, "HEIGHT", &instance)?)
+                        })
+                    })
+                    .collect::<Result<_, String>>()?
+            } else {
+                vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)]
+            };
+            let inst = Instance {
+                stock,
+                spacing: 0,
+                margin: 0,
+                // The best known values count a first stage without a cut.
+                rules: Guillotine { stages, first_cuts: first, skip_first_stage: true, ..Guillotine::default() },
+                keep: None,
+                items: items
+                    .iter()
+                    .map(|row| {
+                        Ok(RectItem {
+                            length: field(row, "WIDTH", &instance)?,
+                            width: field(row, "HEIGHT", &instance)?,
+                            copies: copies(row),
+                            rotate,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+            };
+            let start = Instant::now();
+            let solution = skraft_packing::solve_with(&inst, &options.guillotine).map_err(|e| format!("{instance}: {e:?}"))?;
+            let millis = start.elapsed().as_secs_f64() * 1e3;
+            skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
+            if costed {
+                Run {
+                    instance,
+                    best_known,
+                    bound: skraft_packing::cost_bound(&inst) as u64,
+                    ours: inst.cost(&solution) as u64,
+                    millis,
+                    costed,
+                }
+            } else {
+                Run { instance, best_known, bound: skraft_packing::lower_bound(&inst), ours: solution.bins.len() as u64, millis, costed }
+            }
+        }
+    };
+    if run.ours < run.bound || run.best_known.is_some_and(|best| run.bound > best) {
+        return Err(format!("{}: a solution or a best known value below the bound", run.instance));
     }
-    Ok(runs)
+    Ok(run)
 }
 
 fn with_suffix(base: &Path, suffix: &str) -> PathBuf {

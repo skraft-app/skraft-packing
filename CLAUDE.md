@@ -16,7 +16,8 @@ Rust, no dependency (`serde` optional), native and WebAssembly. How it works:
   Claude Bridge extension) into `target/packing-data/ocl` — they are the user's: never commit
   them, nor any model, material, part or client name.
 - `target/debug/skraft-packing-bench [set…]`: the bench (`--first`, `--split train|test`,
-  `--guillotine name=value`, …: the head of `apps/packing-bench/src/main.rs`).
+  `--jobs <n>`, `--guillotine name=value`, …: the head of `apps/packing-bench/src/main.rs`). It
+  solves one instance per core: the same solutions, but times only with `--jobs 1`.
 - `scripts/packing-tune.py`: races the sheets' settings on the training half.
 
 ## Skraft depends on it
@@ -45,7 +46,7 @@ An idea for the solvers is an experiment until the bench says otherwise:
   per set picked a loser the whole half put last.
 - **A change meant to be neutral keeps the solutions identical**: compare per instance.
 - **The test half (`--split test`) only confirms** a winner; nothing is tuned on it.
-- **Times need a quiet machine**: check `uptime` before trusting them.
+- **Times need a quiet machine and `--jobs 1`**: check `uptime` before trusting them.
 - **What does not gain is dropped**: its code goes to a branch `attempt/<name>`, one commit
   whose message gives the measures; the work goes back to `main`.
 - **Every experiment, kept or dropped, gets its entry** in `docs/experiments.md`: the idea, the
