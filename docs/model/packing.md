@@ -19,9 +19,16 @@ never reads the document.
 
 - **Lengths are integers** (`Length = i64`), in the caller's unit (a tenth of a millimetre for
   the app). The solvers compare and add lengths and never divide them, so a plan is exact.
-- **Each problem has an instance, a plan, a lower bound, a checker and a solver.**
-  `validate` refuses an instance that has no plan: a size that is not positive, or an item
-  that fits no bar or sheet (`PackingError`).
+- **Every problem has the same instance and plan, generic over the problem**
+  ([0005](../decisions/0005-one-instance-for-every-problem.md)): `Instance<P>` (the stock, the
+  spacing, the margin, the offcuts to keep, the items, and the problem's own `rules`) and
+  `Plan<P>` (its bins, each its stock and its `layout`: pieces, a cut tree, placements). A
+  problem type (`Problem`: `Linear`, `Guillotine`, `Rectangle`) brings its stock, its items, its
+  offcuts kept, its layout and its settings, and implements the functions every problem has, at
+  the crate's root: `solve`, `solve_with`, `check`, `lower_bound`, `cost_bound`.
+  `Instance::validate` refuses an instance that has no plan: a size that is not positive, or an
+  item that fits no bar or sheet (`PackingError`). **Why**: a caller builds every instance the
+  same way, and the compiler keeps each problem's types apart.
 - **The stock** ([0002](../decisions/0002-workshop-criteria.md)): several bars or
   sheets (`LinearStock`, `SheetStock`), formats and offcuts. Each has its sizes, its copies
   (`None`: as many as needed) and its cost (`Cost = i64`, in the caller's unit). Without a cost,
@@ -54,8 +61,8 @@ never reads the document.
 
 ### Lengths
 
-`linear`: `LinearInstance` (the stock, the spacing, the margin, the items with their copies) and
-`LinearPlan` (each bar's stock and its pieces with their offsets, the first after the margin).
+`linear`: `Linear`, no rules of its own; its items are lengths with their copies, a bar of its
+plan holds its pieces with their offsets, the first after the margin.
 
 - **The spacing by transformation**: each piece takes its length plus the spacing, and the bar its
   usable length (within its margins) plus the spacing, since its last piece needs no cut after it.
@@ -115,9 +122,9 @@ the stock (`SheetStock`), the rectangles wanted (`RectItem`) and their placement
 **Why**: the stock first, a bar or a sheet, then the way the parts are laid, as PackingSolver's
 and Skraft's problem types.
 
-`sheet::guillotine`: `SheetInstance` (the stock, each sheet's length along `x` and width along `y`; the
-spacing, the margin, the stages, the items) and `SheetPlan` (each sheet's stock and cut tree). An item may be turned a quarter turn only when `rotate` allows it,
-which is how the grain is respected.
+`sheet::guillotine`: `Guillotine`, its rules the stages and the first cuts (each sheet's length
+along `x` and width along `y`); a sheet of its plan holds its cut tree. An item may be turned a
+quarter turn only when `rotate` allows it, which is how the grain is respected.
 
 - **A plan is each sheet's cut tree** (`Cut`), its root the sheet within its trims. A node is a
   rectangle of the sheet, and its content (`Content`) is one of three things:
@@ -294,29 +301,29 @@ which is how the grain is respected.
 
 ### Free placement
 
-`sheet::rectangle` ([0003](../decisions/0003-rectangle-guillotine-plans-first.md)): parts laid freely
-on sheets and not cut through, as a CNC router or a laser does. `RectangleInstance` has the
-sheets' stock, a spacing, a margin, the offcuts to keep and the items (`SheetStock`,
-`RectItem`); `RectanglePlan` is each sheet's stock and its placements (`Placement`), no cut
-tree. Two pieces are at least the spacing apart along `x` or along `y`, every piece at least
-the margin from the sheet's edges: what OpenCutList gives PackingSolver as `fake_spacing` and
-`fake_trimming` (each part grown by the spacing, the sheet shrunk by twice the margin and grown
-by the spacing).
+`sheet::rectangle` ([0003](../decisions/0003-rectangle-guillotine-plans-first.md)): parts laid
+freely on sheets and not cut through, as a CNC router or a laser does. `Rectangle` has no rules of
+its own, the sheets' stock and items (`SheetStock`, `RectItem`); a sheet of its plan holds its
+placements (`Placement`), no cut tree. Two pieces are at least the spacing apart along `x` or along
+`y`, every piece at least the margin from the sheet's edges: what OpenCutList gives PackingSolver as
+`fake_spacing` and `fake_trimming` (each part grown by the spacing, the sheet shrunk by twice the
+margin and grown by the spacing).
 
-- **The plan is the guillotine's** (`RectangleInstance::guillotine`): the same stock, spacing,
-  margin and items, no limit of stages. **Why**: a guillotine plan is a free plan, and the best
-  known guillotine costs are the free ones on all but about 2 % of the literature's instances;
-  which search would lay parts freely is decided with the nesting's, by measure. Its settings
-  are its own (`RectangleSettings`), today the guillotine's search's alone: a caller does not
-  depend on how « Rectangle » is solved ([0005](../decisions/0005-one-instance-for-every-problem.md)).
+- **The plan is the guillotine's** (`Instance<Rectangle>::guillotine`, its plan converted by
+  `From`): the same stock, spacing, margin and items, no limit of stages. **Why**: a guillotine plan
+  is a free plan, and the best known guillotine costs are the free ones on all but about 2 % of the
+  literature's instances; which search would lay parts freely is decided with the nesting's, by
+  measure. Its settings are its own (`RectangleSettings`), today the guillotine's search's alone: a
+  caller does not depend on how « Rectangle » is solved
+  ([0005](../decisions/0005-one-instance-for-every-problem.md)).
 - **The bounds are the guillotine's** (`lower_bound`, `cost_bound`): area, L2, the dual
   feasible functions and the pieces no two of which share a sheet assume no guillotine.
 
 ### The checker
 
-`linear::check` accepts a plan only if it cuts each item exactly as many times as its copies,
+`check` accepts a plan of `Linear` only if it cuts each item exactly as many times as its copies,
 every piece within the bar's margins, with at least the spacing between pieces, and uses no more
-copies of a stock than there are. `guillotine::check` checks the copies too, then the tree:
+copies of a stock than there are. Of `Guillotine`, it checks the copies too, then the tree:
 - each root is its stock's sheet within its trims;
 - each split's parts start at the rectangle's start, follow one another with at least the spacing
   between them, end within it, and span it the other way;
@@ -327,7 +334,7 @@ copies of a stock than there are. `guillotine::check` checks the copies too, the
 - each piece is exactly its rectangle, turned only if its item may be;
 - each item is cut as many times as its copies.
 
-`rectangle::check` checks the copies, each piece within the margins and turned only if its item
+Of `Rectangle`, it checks the copies, each piece within the margins and turned only if its item
 may be, and every two pieces of a sheet at least the spacing apart along `x` or along `y`, so
 that a layout no saw could cut is accepted.
 

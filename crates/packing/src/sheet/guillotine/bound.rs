@@ -16,9 +16,9 @@
 //!
 //! All in integers: a bound must never be one too high.
 
-use super::SheetInstance;
-use crate::Length;
-use crate::linear::{self, LinearInstance, LinearItem, LinearStock};
+use super::Guillotine;
+use crate::linear::{self, Linear, LinearItem, LinearStock};
+use crate::{Instance, Length};
 
 /// The `u^(k)` tried, `k` from 1.
 const MOST_K: i64 = 20;
@@ -35,7 +35,7 @@ impl Kind {
     }
 }
 
-pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
+pub(super) fn lower_bound(instance: &Instance<Guillotine>) -> u64 {
     let k = instance.spacing;
     // The smallest sheet every stock's fits in: a bound on it holds for any stock.
     let length = (0..instance.stock.len()).map(|t| instance.inner(t).l).max().unwrap_or(0) + k;
@@ -60,7 +60,7 @@ pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
 }
 
 #[cfg(test)]
-fn incompatible_count(instance: &SheetInstance) -> u64 {
+fn incompatible_count(instance: &Instance<Guillotine>) -> u64 {
     let k = instance.spacing;
     let kinds: Vec<Kind> = instance
         .items
@@ -111,7 +111,7 @@ fn projection(kinds: &[Kind], length: Length, width: Length, across: bool) -> u6
     if items.is_empty() {
         return 0;
     }
-    linear::lower_bound(&LinearInstance { stock: vec![LinearStock::format(bar)], spacing: 0, margin: 0, keep: None, items })
+    linear::lower_bound(&Instance { stock: vec![LinearStock::format(bar)], spacing: 0, margin: 0, keep: None, items, rules: Linear })
 }
 
 /// Martello and Vigo's L2, the best over `p` and `q` among the pieces' sizes.
@@ -229,16 +229,15 @@ fn dual_feasible(kinds: &[Kind], length: Length, width: Length) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{RectItem, SheetInstance};
+    use super::super::{Guillotine, RectItem};
+    use crate::Instance;
 
-    fn instance(length: i64, width: i64, spacing: i64, items: &[(i64, i64, u32, bool)]) -> SheetInstance {
-        SheetInstance {
+    fn instance(length: i64, width: i64, spacing: i64, items: &[(i64, i64, u32, bool)]) -> Instance<Guillotine> {
+        Instance {
             stock: vec![super::super::SheetStock::format(length, width)],
             spacing,
             margin: 0,
-            stages: None,
-            first_cuts: super::super::FirstCuts::Any,
-            skip_first_stage: false,
+            rules: Guillotine { stages: None, first_cuts: super::super::FirstCuts::Any, skip_first_stage: false },
             keep: None,
             items: items.iter().map(|&(length, width, copies, rotate)| RectItem { length, width, copies, rotate }).collect(),
         }
@@ -268,7 +267,7 @@ mod tests {
                 .collect();
             let inst = instance(length, width, spacing, &items);
             let plan = super::super::best_greedy(&inst).unwrap();
-            assert!(super::lower_bound(&inst) <= plan.sheets.len() as u64, "{inst:?}");
+            assert!(super::lower_bound(&inst) <= plan.bins.len() as u64, "{inst:?}");
         }
     }
 

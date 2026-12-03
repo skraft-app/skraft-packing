@@ -12,19 +12,20 @@
 //! fits. With few sheets — one, often, in a workshop's cut list — the layout is all that is left
 //! to choose.
 
-use super::{CHOICES, Content, Cut, FirstCuts, ORDERS, Opening, SPLITS, Sheet, SheetInstance, SheetPlan, SheetStock, order_key, pack};
+use super::{CHOICES, Content, Cut, FirstCuts, Guillotine, ORDERS, Opening, SPLITS, SheetStock, order_key, pack};
 use crate::Length;
+use crate::{Bin, Instance, Plan};
 
 /// `tolerance`: how much offcut value a layout may give up for fewer cuts (3 % by default: on the
 /// real cut lists, it saves a few cuts and never makes the largest offcut smaller).
-pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan, tolerance: f64) {
+pub(super) fn polish(instance: &Instance<Guillotine>, plan: &mut Plan<Guillotine>, tolerance: f64) {
     if instance.keep.is_none() {
         return;
     }
-    for sheet in &mut plan.sheets {
+    for sheet in &mut plan.bins {
         let items: Vec<usize> = sheet.placements().iter().map(|p| p.item).collect();
-        let value = |cut: &Cut| instance.kept_value(&SheetPlan { sheets: vec![Sheet { stock: sheet.stock, cut: cut.clone() }] });
-        let mut candidates = vec![sheet.cut.clone()];
+        let value = |cut: &Cut| instance.kept_value(&Plan { bins: vec![Bin { stock: sheet.stock, layout: cut.clone() }] });
+        let mut candidates = vec![sheet.layout.clone()];
         candidates.extend(layouts(instance, sheet.stock, &items));
         for along_x in [true, false] {
             candidates.extend(squeezed(instance, sheet.stock, &items, along_x));
@@ -39,13 +40,13 @@ pub(super) fn polish(instance: &SheetInstance, plan: &mut SheetPlan, tolerance: 
             .filter(|c| c.0 as f64 >= top * (1.0 - tolerance))
             .min_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
             .expect("the sheet's own layout");
-        sheet.cut = chosen.2;
+        sheet.layout = chosen.2;
     }
 }
 
 /// Every layout of `items` on one sheet of stock `t` the greedy's orders, choices and splits
 /// make.
-fn layouts(instance: &SheetInstance, t: usize, items: &[usize]) -> Vec<Cut> {
+fn layouts(instance: &Instance<Guillotine>, t: usize, items: &[usize]) -> Vec<Cut> {
     let mut found = Vec::new();
     each_layout(instance, t, items, &mut |cut| {
         found.push(cut);
@@ -55,7 +56,7 @@ fn layouts(instance: &SheetInstance, t: usize, items: &[usize]) -> Vec<Cut> {
 }
 
 /// Whether the greedy lays `items` out on one sheet of stock `t` some way.
-fn fits(instance: &SheetInstance, t: usize, items: &[usize]) -> bool {
+fn fits(instance: &Instance<Guillotine>, t: usize, items: &[usize]) -> bool {
     let mut any = false;
     each_layout(instance, t, items, &mut |_| {
         any = true;
@@ -65,7 +66,7 @@ fn fits(instance: &SheetInstance, t: usize, items: &[usize]) -> bool {
 }
 
 /// Calls `found` on each layout of `items` on one sheet of stock `t`, while it asks for more.
-fn each_layout(instance: &SheetInstance, t: usize, items: &[usize], found: &mut dyn FnMut(Cut) -> bool) {
+fn each_layout(instance: &Instance<Guillotine>, t: usize, items: &[usize], found: &mut dyn FnMut(Cut) -> bool) {
     let open = Opening::only(instance, t);
     let mut items = items.to_vec();
     for order in ORDERS {
@@ -73,8 +74,8 @@ fn each_layout(instance: &SheetInstance, t: usize, items: &[usize], found: &mut 
         for choice in CHOICES {
             for split in SPLITS {
                 if let Some(mut laid) = pack(instance, &items, choice, split, &open)
-                    && laid.sheets.len() == 1
-                    && !found(laid.sheets.remove(0).cut)
+                    && laid.bins.len() == 1
+                    && !found(laid.bins.remove(0).layout)
                 {
                     return;
                 }
@@ -86,8 +87,8 @@ fn each_layout(instance: &SheetInstance, t: usize, items: &[usize], found: &mut 
 /// The layouts of `items` in the shortest band of a sheet of stock `t` along `x` (or `y`) the
 /// greedy fits them in, by bisection, each followed by the rest of the sheet as one offcut: a
 /// first cut across the sheet, where the first stage may run that way.
-fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool) -> Vec<Cut> {
-    if instance.first_cuts == if along_x { FirstCuts::AcrossWidth } else { FirstCuts::AcrossLength } {
+fn squeezed(instance: &Instance<Guillotine>, t: usize, items: &[usize], along_x: bool) -> Vec<Cut> {
+    if instance.rules.first_cuts == if along_x { FirstCuts::AcrossWidth } else { FirstCuts::AcrossLength } {
         return Vec::new();
     }
     let inner = instance.inner(t);
@@ -101,7 +102,11 @@ fn squeezed(instance: &SheetInstance, t: usize, items: &[usize], along_x: bool) 
             stock.width = size + 2 * instance.margin;
         }
         let first_cuts = if along_x { FirstCuts::AcrossLength } else { FirstCuts::AcrossWidth };
-        SheetInstance { stock: vec![SheetStock { copies: None, ..stock }], first_cuts, ..instance.clone() }
+        Instance {
+            stock: vec![SheetStock { copies: None, ..stock }],
+            rules: Guillotine { first_cuts, ..instance.rules },
+            ..instance.clone()
+        }
     };
     let area: i128 = items.iter().map(|&i| instance.items[i].length as i128 * instance.items[i].width as i128).sum();
     let (mut lo, mut hi) = (((area / across.max(1) as i128) as Length).max(1), full);
@@ -139,13 +144,11 @@ mod tests {
         // Three 1568 or 1535 × 510 pieces on a 2520 × 1870 sheet, trimmed by 15, a spacing of 5:
         // stacked in a 1568 band along the length, they leave one 932 × 1855 offcut, past the far
         // trims (OpenCutList's plan of this cut list).
-        let inst = SheetInstance {
+        let inst = Instance {
             stock: vec![SheetStock::format(25200, 18700)],
             spacing: 50,
             margin: 150,
-            stages: Some(3),
-            first_cuts: FirstCuts::Any,
-            skip_first_stage: false,
+            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::Any, skip_first_stage: false },
             keep: Some((0, 0)),
             items: vec![
                 RectItem { length: 15680, width: 5100, copies: 1, rotate: false },

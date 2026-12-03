@@ -9,9 +9,10 @@
 //! is kept when it costs no more and leaves its least filled sheet emptier: the waste gathers
 //! on one sheet, until a sheet is freed.
 
-use super::{Choice, Cut, Failed, GuillotineSettings, Opening, Sheet, SheetInstance, SheetPlan, Split, downsize, lay_out, pack};
+use super::{Choice, Cut, Failed, Guillotine, GuillotineSettings, Opening, Split, downsize, lay_out, pack};
 use crate::Cost;
 use crate::rng::Rng;
+use crate::{Bin, Instance, Plan};
 
 #[derive(Clone)]
 struct Laid {
@@ -24,21 +25,21 @@ struct Laid {
 }
 
 pub(super) fn ruin_and_recreate(
-    instance: &SheetInstance,
-    start: SheetPlan,
+    instance: &Instance<Guillotine>,
+    start: Plan<Guillotine>,
     settings: &GuillotineSettings,
     bound: Cost,
     failed: &mut Failed,
-) -> SheetPlan {
+) -> Plan<Guillotine> {
     let area = |item: usize| instance.items[item].length as i128 * instance.items[item].width as i128;
     let room = |t: usize| instance.inner(t).l as i128 * instance.inner(t).w as i128;
-    let laid = |sheet: Sheet| {
+    let laid = |sheet: Bin<Guillotine>| {
         let items: Vec<usize> = sheet.placements().iter().map(|p| p.item).collect();
-        Laid { stock: sheet.stock, area: items.iter().map(|&i| area(i)).sum(), items, cut: sheet.cut }
+        Laid { stock: sheet.stock, area: items.iter().map(|&i| area(i)).sum(), items, cut: sheet.layout }
     };
-    let plan_of = |sheets: &[Laid]| SheetPlan { sheets: sheets.iter().map(|l| Sheet { stock: l.stock, cut: l.cut.clone() }).collect() };
+    let plan_of = |sheets: &[Laid]| Plan { bins: sheets.iter().map(|l| Bin { stock: l.stock, layout: l.cut.clone() }).collect() };
     let cost_of = |sheets: &[Laid]| -> Cost { sheets.iter().map(|l| instance.stock[l.stock].cost()).sum() };
-    let mut current: Vec<Laid> = start.sheets.iter().cloned().map(laid).collect();
+    let mut current: Vec<Laid> = start.bins.iter().cloned().map(laid).collect();
     let mut best_cost = instance.cost(&start);
     let mut best_kept = instance.kept_value(&start);
     let mut best = start;
@@ -99,7 +100,7 @@ pub(super) fn ruin_and_recreate(
                 // A new sheet, from the stock left.
                 let used: Vec<usize> = attempt.iter().map(|l| l.stock).collect();
                 match pack(instance, &[item], Choice::Area, Split::ShorterLeftover, &Opening::left_after(instance, &used)) {
-                    Some(mut plan) => attempt.push(laid(plan.sheets.remove(0))),
+                    Some(mut plan) => attempt.push(laid(plan.bins.remove(0))),
                     None => {
                         feasible = false;
                         break;
@@ -114,7 +115,7 @@ pub(super) fn ruin_and_recreate(
         if instance.stock.len() > 1 {
             let mut plan = plan_of(&attempt);
             downsize(instance, &mut plan, &mut spent, failed);
-            attempt = plan.sheets.into_iter().map(laid).collect();
+            attempt = plan.bins.into_iter().map(laid).collect();
         }
 
         let key = |sheets: &[Laid]| (cost_of(sheets), sheets.iter().map(|s| s.area).min().unwrap_or(0));

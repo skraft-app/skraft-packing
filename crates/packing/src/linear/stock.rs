@@ -2,8 +2,9 @@
 //! plus the spacing), cost and copies; which one a new bar is cut from; each bar brought down to the
 //! cheapest stock that still holds it (docs/model/packing.md#lengths).
 
-use super::LinearInstance;
+use super::Linear;
 use super::group::{Bar, Bars};
+use crate::Instance;
 use crate::{Cost, Length};
 
 pub(super) struct Stocks {
@@ -20,7 +21,7 @@ pub(super) struct Stocks {
 }
 
 impl Stocks {
-    pub fn new(instance: &LinearInstance) -> Stocks {
+    pub fn new(instance: &Instance<Linear>) -> Stocks {
         let capacity: Vec<Length> = (0..instance.stock.len()).map(|t| instance.usable(t) + instance.spacing).collect();
         let cost: Vec<Cost> = instance.stock.iter().map(|s| s.cost()).collect();
         let copies = instance.stock.iter().map(|s| s.copies.map(u64::from)).collect();

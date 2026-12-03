@@ -22,11 +22,11 @@ use std::path::Path;
 use std::time::Instant;
 
 use serde_json::Value;
-use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearStock};
-use skraft_packing::sheet::guillotine::{self, FirstCuts, SheetInstance};
-use skraft_packing::sheet::rectangle::{self, RectangleInstance, RectangleSettings};
+use skraft_packing::linear::{Linear, LinearItem, LinearStock};
+use skraft_packing::sheet::guillotine::{self, FirstCuts, Guillotine};
+use skraft_packing::sheet::rectangle::{Rectangle, RectangleSettings};
 use skraft_packing::sheet::{RectItem, SheetStock};
-use skraft_packing::{Cost, Length};
+use skraft_packing::{Cost, Instance, Length, Plan};
 
 use crate::{Options, Run};
 
@@ -160,8 +160,8 @@ fn print_workshop(rows: &[(String, Workshop, Workshop)], path: &Path) {
 }
 
 /// Our plan's workshop figures, lengths in the instance's units (`per_mm` of them a millimetre).
-fn ours(instance: &SheetInstance, plan: &guillotine::SheetPlan, per_mm: f64) -> Workshop {
-    let cuts: Vec<guillotine::SawCut> = plan.sheets.iter().flat_map(|s| s.cut.cuts()).collect();
+fn ours(instance: &Instance<Guillotine>, plan: &Plan<Guillotine>, per_mm: f64) -> Workshop {
+    let cuts: Vec<guillotine::SawCut> = plan.bins.iter().flat_map(|s| s.layout.cuts()).collect();
     let offcuts = guillotine::offcuts(instance, plan);
     let mut by_stage = [0u64; 4];
     for cut in &cuts {
@@ -277,27 +277,25 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
         |item| item.copies,
     );
     unplaced(name, json, out)?;
-    let inst = SheetInstance {
+    let inst = Instance {
         stock,
         spacing: units.length(&parameters["cut_thickness"]),
         margin,
-        stages: parameters["number_of_stages"].as_u64().map(|n| n as u32),
-        first_cuts,
         // As PackingSolver, whose plans are the reference: its first stage may have no cut.
-        skip_first_stage: true,
+        rules: Guillotine { stages: parameters["number_of_stages"].as_u64().map(|n| n as u32), first_cuts, skip_first_stage: true },
         keep,
         items,
     };
     let costs: Vec<Cost> = inst.stock.iter().map(|s| s.cost()).collect();
     let start = Instant::now();
-    let plan = guillotine::solve_with(&inst, &options.sheet).map_err(|e| format!("{name}: {e:?}"))?;
+    let plan = skraft_packing::solve_with(&inst, &options.sheet).map_err(|e| format!("{name}: {e:?}"))?;
     let millis = start.elapsed().as_secs_f64() * 1e3;
-    guillotine::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
+    skraft_packing::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
     let compared = theirs(json).map(|t| (ours(&inst, &plan, units.0 / 25.4), t));
     let run = Run {
         instance: name.to_owned(),
         best_known: Some(ocl_cost(json, &costs).map_err(|e| format!("{name}: {e}"))?),
-        bound: guillotine::cost_bound(&inst) as u64,
+        bound: skraft_packing::cost_bound(&inst) as u64,
         ours: inst.cost(&plan) as u64,
         millis,
         costed: true,
@@ -343,16 +341,16 @@ fn run_rectangle(name: &str, json: &Value, options: &Options) -> Result<Run, Str
         |item| item.copies,
     );
     unplaced(name, json, out)?;
-    let inst = RectangleInstance { stock, spacing: units.length(&parameters["fake_spacing"]), margin, keep: Some((0, 0)), items };
+    let inst = Instance { stock, spacing: units.length(&parameters["fake_spacing"]), margin, keep: Some((0, 0)), items, rules: Rectangle };
     let costs: Vec<Cost> = inst.stock.iter().map(|s| s.cost()).collect();
     let start = Instant::now();
-    let plan = rectangle::solve_with(&inst, &RectangleSettings { guillotine: options.sheet }).map_err(|e| format!("{name}: {e:?}"))?;
+    let plan = skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.sheet }).map_err(|e| format!("{name}: {e:?}"))?;
     let millis = start.elapsed().as_secs_f64() * 1e3;
-    rectangle::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
+    skraft_packing::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
     Ok(Run {
         instance: name.to_owned(),
         best_known: Some(ocl_cost(json, &costs).map_err(|e| format!("{name}: {e}"))?),
-        bound: rectangle::cost_bound(&inst) as u64,
+        bound: skraft_packing::cost_bound(&inst) as u64,
         ours: inst.cost(&plan) as u64,
         millis,
         costed: true,
@@ -377,16 +375,16 @@ fn run_bars(name: &str, json: &Value, options: &Options) -> Result<Run, String> 
     let margin = units.length(&parameters["fake_trimming"]);
     let (items, out) = placeable(items, |item: &LinearItem| stock.iter().any(|s| item.length <= s.length - 2 * margin), |item| item.copies);
     unplaced(name, json, out)?;
-    let inst = LinearInstance { stock, spacing: units.length(&parameters["fake_spacing"]), margin, keep: None, items };
+    let inst = Instance { stock, spacing: units.length(&parameters["fake_spacing"]), margin, keep: None, items, rules: Linear };
     let costs: Vec<Cost> = inst.stock.iter().map(|s| s.cost()).collect();
     let start = Instant::now();
-    let plan = linear::solve_with(&inst, &options.linear).map_err(|e| format!("{name}: {e:?}"))?;
+    let plan = skraft_packing::solve_with(&inst, &options.linear).map_err(|e| format!("{name}: {e:?}"))?;
     let millis = start.elapsed().as_secs_f64() * 1e3;
-    linear::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
+    skraft_packing::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
     Ok(Run {
         instance: name.to_owned(),
         best_known: Some(ocl_cost(json, &costs).map_err(|e| format!("{name}: {e}"))?),
-        bound: linear::cost_bound(&inst) as u64,
+        bound: skraft_packing::cost_bound(&inst) as u64,
         ours: inst.cost(&plan) as u64,
         millis,
         costed: true,

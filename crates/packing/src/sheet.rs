@@ -7,7 +7,7 @@
 pub mod guillotine;
 pub mod rectangle;
 
-use crate::{Cost, Length};
+use crate::{Cost, Length, Stock};
 
 /// A sheet on the shelves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +33,12 @@ impl SheetStock {
     /// What one costs.
     pub fn cost(&self) -> Cost {
         self.cost.unwrap_or(if self.offcut { 0 } else { self.length * self.width })
+    }
+}
+
+impl Stock for SheetStock {
+    fn cost(&self) -> Cost {
+        SheetStock::cost(self)
     }
 }
 
