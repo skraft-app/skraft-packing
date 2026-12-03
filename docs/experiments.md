@@ -426,3 +426,21 @@ lists against the previous commit: the same cost on all 696 instances, the same 
 figures. The price of the strict rule, the same runs with it on: 3NHO 26 → 33 sheets above the
 best known values (8 instances one sheet worse, 1 better), 3NHR 21 → 24 (3 worse), the 3H sets
 and the real cut lists unchanged — but only 4 of the 354 real lists set a way.
+
+## 2026-12-03 — Sheets: pieces moved into their sheet's offcuts — dropped
+
+Skraft's issue #25, its plan once the first cuts ran the way set: parts of a kind left alone
+beside others while their kind's column had room. After the polish, each piece moved into an
+offcut of its sheet, the offcuts it left merged, while a move kept no less offcut value and no
+more cuts, one of them strictly.
+
+Training half, real cut lists (`ocl-sheets`, `ocl-rectangle`), against 9c5d4cb: the same cost on
+all 254 instances, both seeds; saw cuts 5562 → 5550 (seed 1, 7 lists with fewer, none more) and
+5562 → 5552 (seed 2, 5 fewer); offcuts 1912 → 1899 and 1880 → 1867; the largest offcut the same
+on all 135; median time per instance +5 to +23 %, a loaded machine. On the issue's list, 27 → 25
+cuts, 10 → 8 offcuts of the same area.
+
+Dropped: seen in the app, the plan reads worse than before — the waste left in pockets inside
+the columns —, which the bench's figures do not see. A plan's readability is not measured; the
+pieces of a kind grouped would need a measure of their own before another try
+(`attempt/pieces-into-offcuts`).
