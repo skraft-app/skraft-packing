@@ -2,7 +2,7 @@
 //! (`linear/svc.rs`, `sheet/svc.rs`; docs/model/packing.md#sheets): a piece's share is its size
 //! raised to it. The higher the power, the more the larger pieces are charged, so the sooner they
 //! are laid, before the small ones that would fill around them run out. How high pays depends on
-//! the cut list: the first passes sweep it, the later ones draw it around the best plan's.
+//! the cut list: the first passes sweep it, the later ones draw it around the best solution's.
 
 use crate::rng::Rng;
 
@@ -15,7 +15,7 @@ pub(crate) struct Powers {
 
 impl Powers {
     /// For a search of `passes` passes: the first `sweep` from 1 to `top`, the later ones
-    /// drawn within `jitter` around the best plan's power.
+    /// drawn within `jitter` around the best solution's power.
     pub fn new(passes: u32, (sweep, top, jitter): (u32, f64, f64)) -> Powers {
         Powers { sweep: sweep.min(passes), top, jitter, best: 1.0 }
     }
@@ -29,7 +29,7 @@ impl Powers {
         }
     }
 
-    /// The power of the pass that gave the best plan so far.
+    /// The power of the pass that gave the best solution so far.
     pub fn best(&mut self, power: f64) {
         self.best = power;
     }

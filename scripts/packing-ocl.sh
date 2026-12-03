@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Harvests the cut lists of the model open in SketchUp for the cutting-plan bench
+# Harvests the cut lists of the model open in SketchUp for the packing bench
 # (docs/model/packing.md#bench): each group of sheet goods or dimensional lumber, packed by
 # OpenCutList with the model's own settings, written to target/packing-data/ocl as the input
 # OpenCutList gives PackingSolver and the bins PackingSolver used.

@@ -22,7 +22,7 @@ pub struct SheetStock {
     pub copies: Option<u32>,
     /// What one costs; `None`: its area for a format, nothing for an offcut.
     pub cost: Option<Cost>,
-    /// An offcut kept from an earlier plan rather than a format bought.
+    /// An offcut kept from an earlier solution rather than a format bought.
     pub offcut: bool,
 }
 

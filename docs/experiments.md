@@ -5,10 +5,10 @@ decided. Newest last. A kept idea names its commit; a dropped one its `attempt/�
 commit, its message giving the measures) when its code was worth keeping. How to measure:
 [CLAUDE.md](../CLAUDE.md#experiments); the solvers as they are: [the design](model/packing.md).
 
-Measures: `excess` is the plans' cost or bins over the reference (the best known value, else our
+Measures: `excess` is the solutions' cost or bins over the reference (the best known value, else our
 lower bound), in all or as a share; `=ref` the instances at the reference; on the real cut lists
 (`ocl-sheets`), the largest offcut and the saw cuts against OpenCutList's (PackingSolver's)
-plans. Times are means per instance and were often taken on a loaded machine: trust their order,
+solutions. Times are means per instance and were often taken on a loaded machine: trust their order,
 not their digits.
 
 ## Open
@@ -21,16 +21,16 @@ What is left to do, with where it stands; an entry below says how it came to sta
   outlines nested, turned and mirrored as allowed. Here beside the bars' and the guillotine's,
   each with its decision before its solver ([0001](decisions/0001-our-own-solver-measured-against-packingsolver.md)'s
   step 3: « Imbriqué » on `jagua-rs` / `sparrow` until its decision says otherwise); Skraft
-  offers a type only once its solver exists. « Rectangle »: [0003](decisions/0003-rectangle-guillotine-plans-first.md),
-  accepted: the guillotine plans, given as placements, meet 0001's thresholds on 185 real lists
-  laid freely (182 at OpenCutList's cost; the offcuts, step 2, not measured yet). The search
-  laying parts freely, for both (a skyline after PackingSolver's, extended to trapezoids, or
+  offers a type only once its solver exists. « Rectangle »:
+  [0003](decisions/0003-rectangle-guillotine-plans-first.md), accepted: the guillotine
+  solutions, given as placements, meet 0001's thresholds on 185 real lists laid freely (182 at
+  OpenCutList's cost; the offcuts, step 2, not measured yet). The search laying parts freely, for both (a skyline after PackingSolver's, extended to trapezoids, or
   `jagua-rs` / Sparrow), is 0004's, to decide by measure on nesting cut lists harvested from
   OpenCutList as `irregular`. « Imbriqué » in Skraft also needs the parts' outlines from it. The
   largest open work.
 - **Dense sheets**: the search over strips (`sheet/guillotine/strips.rs`) takes one sheet fewer where it
-  can; one real cut list of 210 still takes one too many (92 % full in OpenCutList's plan). At as
-  many sheets, the waste is gathered on the last one, but the largest offcut is still smaller
+  can; one real cut list of 210 still takes one too many (92 % full in OpenCutList's solution). At
+  as many sheets, the waste is gathered on the last one, but the largest offcut is still smaller
   than OpenCutList's on 55 of 210 real lists (larger on 24, seed 1). The search has not been
   tried for one sheet's layout in the polish, nor with several formats.
 - **Bars**: 4 of Falkenauer T's 80 stay one bar above, the triplets' search out of budget; bars
@@ -45,8 +45,8 @@ What is left to do, with where it stands; an entry below says how it came to sta
 - **The bars' references**: Scholl, Schwerin and Wäscher are judged against our lower bound,
   their optima being known (BPPLIB): loaded as best known values, the bench would tell their true
   gap, smaller than it says.
-- **Plan stability**: named among the workshop criteria at the start (a small change of the cut
-  list should not reshuffle the whole plan), never defined nor measured.
+- **Solution stability**: named among the workshop criteria at the start (a small change of the cut
+  list should not reshuffle the whole solution), never defined nor measured.
 
 ## 2026-11-30 — Baseline
 
@@ -93,7 +93,7 @@ bound reaches the best known on 390/500 (UO), 397/500 (UR); of the misses, 59/64
 
 ## 2026-11-30 — Sheets: anytime tree search — dropped
 
-An iterated beam over plans built piece by piece in the free rectangles (all fitting ones, both
+An iterated beam over solutions built piece by piece in the free rectangles (all fitting ones, both
 splits), guided by dead waste per area laid, pruned by the bound. Zero instance gained on 1000,
 time ×5-10; alone it never beat the greedy, even at 200 M children (Class_02 40_1: 895/900 area
 on one sheet, it finds 2). A real gain needs Fontan's structure (canonical stage-by-stage
@@ -140,7 +140,7 @@ worse (Cintra 68). On these sets unlimited ≈ three stages: the gap is in the p
 Diagnosis (gcut8d, +24 sheets): every pass ended with the largest kind in half-empty patterns
 by the dozen (84 sheets at 54 %): a power of 1-1.15 left the large pieces for the end. Power
 1.5: 3h-cintra 55 → 12 but Imahori 170 → 178; 2.0: 9 / 228; drawn 1-1.5: 24 / 119; 1-2:
-8 / 149; 1-3: 15 / 210. Kept: swept 1 → 2 over 10 passes, then the best plan's ± 0.15
+8 / 149; 1-3: 15 / 210. Kept: swept 1 → 2 over 10 passes, then the best solution's ± 0.15
 (e4f9793): 3h total 229 → 139 sheets in excess, Cintra 2N +0.85 / +0.86 %. Bars (afd0521):
 top 2 was worse (Gschwind 416 → 453), top 1.3 kept: Gschwind 416 → 346, Falkenauer T 78 → 76.
 
@@ -169,7 +169,7 @@ Once the least filled fail, groups drawn at random by their waste (7129c5b): 200
 Harvested through OpenCutList's own packing worker (246ad04, 8dd6289): 49 cut lists from 11
 of 18 client models (47 sheet, 2 bar; 1-176 pieces; one format each), kept out of the
 repository. 49/49 equal to OpenCutList in sheets, 43 proven by the bound; ≤ 75 ms against up to
-4 s. Equal in sheets, what tells plans apart is the offcuts and the cuts (ce6906d, a87e0d2):
+4 s. Equal in sheets, what tells solutions apart is the offcuts and the cuts (ce6906d, a87e0d2):
 ours +10 % cuts, the largest offcut −18 %, smaller on 46 of 47.
 
 ## 2026-12-01 — Largest offcut — kept
@@ -194,16 +194,16 @@ cuts +3.7 %, largest offcut −1.1 %.
 
 At the bound with offcuts to keep, the search ran to the full stall: 9.3 of 10.4 s. A stall of
 300 there (0: offcuts −1.3 %; 300-3000: as full) and none for one sheet at the bound
-(811ebff): mean 221 → 73 ms, the same plans. Pieces no two of which share a sheet as a bound
+(811ebff): mean 221 → 73 ms, the same solutions. Pieces no two of which share a sheet as a bound
 (6be297a): proves 6 large pieces where the others said 5; 62 ms; UO proven 390 → 396, 3NHO
 380 → 386.
 
 ## 2026-12-01 — Unproven lists: lower stall, proof on one sheet — dropped
 
-A lower stall loses plans: of 862 runs, 61 needed ≥ 1000 attempts without progress before their
-last cheaper plan, 16 ≥ 3000, at most 8632: 10 000 stays. Proving "not on one sheet" by the exact
-search (10 pieces, bound 1, plan 2): unknown at 200 000 rectangles, impossible at 1 M in 5.7 s,
-against 0.3-0.8 s for the search. Branch `attempt/one-sheet-proof`.
+A lower stall loses solutions: of 862 runs, 61 needed ≥ 1000 attempts without progress before their
+last cheaper solution, 16 ≥ 3000, at most 8632: 10 000 stays. Proving "not on one sheet" by the
+exact search (10 pieces, bound 1, solution 2): unknown at 200 000 rectangles, impossible at 1 M in
+5.7 s, against 0.3-0.8 s for the search. Branch `attempt/one-sheet-proof`.
 
 ## 2026-12-01 — Dense sheets by shelves — dropped
 
@@ -215,7 +215,7 @@ Dense sheets need a search over strips. Branch `attempt/dense-shelves`.
 
 ## 2026-12-01 — Automatic tuning of the sheets' settings — kept (the tool)
 
-Eleven constants made settings, the same defaults and plans (8d37890); the bench on half a set
+Eleven constants made settings, the same defaults and solutions (8d37890); the bench on half a set
 (add2173); successive halving over 24 configurations × 2 seeds (cd8a83a). No configuration
 beats the hand-tuned defaults: training 0.01129 against the best drawn's 0.01141, test 0.00879
 against 0.00890. The defaults had been eliminated in the first round by four instances' noise.
@@ -261,10 +261,11 @@ size. By identical input, 261 are distinct (210 sheet, 51 bar; the 49 were 44). 
 the whole corpus (no split): bars 51/51 at OpenCutList's cost, 43 proven, with the triplets or
 without; only 13 have 20 pieces or more, 18 have 5 or fewer: they hardly tell solvers apart.
 Sheets 207/210 at OpenCutList's cost, 198 of its costs proven; the 3 others take one sheet more,
-OpenCutList's plans proven optimal there. Cuts +1.4 %, sum of the largest offcuts −1.3 %.
+OpenCutList's solutions proven optimal there. Cuts +1.4 %, sum of the largest offcuts −1.3 %.
 A cut list none of whose pieces fits a sheet made the sheets' solver panic, before this work
 too: without pieces and with offcuts to keep, the ruin and recreate looked for a sheet to empty.
-`solve_with` now returns the empty plan (573b17c); the 49 lists keep the same costs and workshop figures.
+`solve_with` now returns the empty solution (573b17c); the 49 lists keep the same costs and workshop
+figures.
 
 The bench now skips the copies and splits the real cut lists by project (129ca83): 98 models make 51
 projects; training 135 sheet and 25 bar lists, test 75 and 26. Earlier training and test
@@ -308,10 +309,10 @@ and 5 M 0.00712, each with one 3NHR instance worse. The first was kept before th
 
 ## 2026-12-01 — Sheets: the waste gathered on the last sheet — kept
 
-(e8b68af) On training (seed 1), 18.0 of the 19.4 m² of largest offcut lost to OpenCutList's plans were on
-plans of two sheets or more: which pieces go together, more than how a sheet is laid out. The
-search over strips, on as many sheets, with the last one's strips limited to an ever smaller
-area, run after the polish; its last plan polished and kept if its offcuts are worth more.
+(e8b68af) On training (seed 1), 18.0 of the 19.4 m² of largest offcut lost to OpenCutList's
+solutions were on solutions of two sheets or more: which pieces go together, more than how a sheet
+is laid out. The search over strips, on as many sheets, with the last one's strips limited to an ever smaller
+area, run after the polish; its last solution polished and kept if its offcuts are worth more.
 Real cut lists only: the literature keeps no offcut, and its 1073 training instances have the
 same results (both seeds). Against OpenCutList, training, seed 1 / 2:
 
@@ -326,7 +327,7 @@ before the test half ran: about 90 % of the offcuts' gain of 5 M, the search ove
 already cost about 1.4 times on these lists. With 2 M, the largest offcut is larger than before
 on 30 / 29 lists of 135, smaller on none. Test: −0.9 / −0.9 → +1.4 / +1.1 %, cuts +1.7 / +1.7 →
 −0.5 / −0.5 %, 16 / 16 lists of 75 larger, none smaller; time 1.3-1.4 times. The same costs on
-every list, both halves. The search now also takes a plan whose last piece uses up its budget.
+every list, both halves. The search now also takes a solution whose last piece uses up its budget.
 
 ## 2026-12-01 — Sheets: the search over strips made faster — kept
 
@@ -362,7 +363,7 @@ instances and the same workshop figures as before 55e3f5f. CPU time per seed, 55
 Peak memory (`peak memory footprint`), whole sets, one run each, before 55e3f5f / since / with
 these: UO 338 / 696 / 700 MB, 3NHO 367 / 660 / 700, real cut lists 236 / 209 / 214, the others'
 three stages 122 / 156 / 156. The failures add little (3NHR's first 60 of training, three runs
-each: about 43 → 45 MB); the rise is 55e3f5f's, which was checked for its plans and
+each: about 43 → 45 MB); the rise is 55e3f5f's, which was checked for its solutions and
 instructions, not its memory. It varies between runs of one binary, up to 100 MB on UO.
 
 **Corrected since**: the rise was not 55e3f5f's. These are the bench's whole process, hundreds
@@ -392,9 +393,9 @@ instructions, cycles 0 to −3 %. Neutral: every sheet set, both halves, two see
 3e64dc9: the same cost on all 2478 instances, the same workshop figures; CPU time, all four
 runs at once, 737 → 734 and 739 → 737 s.
 
-## 2026-12-02 — Rectangle: the guillotine plans as free ones — kept
+## 2026-12-02 — Rectangle: the guillotine solutions as free ones — kept
 
-Decision 0003's step 1 (9c9adbe, c490b62): `rectangle` lays the guillotine solver's plans, no
+Decision 0003's step 1 (9c9adbe, c490b62): `rectangle` lays the guillotine solver's solutions, no
 limit of stages, as placements, and checks them as free ones. Against PackingSolver's best known
 values without guillotine, Berkey and Wang, Martello and Vigo (seed 1, a loaded machine):
 `rectangle-o` 450 of 500 at the reference, 50 one sheet above; `rectangle-r` 459, 41; none two
@@ -403,7 +404,7 @@ above. The bound reaches 404 and 407 of those values, against 396 and 397 of the
 The real sheet cut lists harvested again by OpenCutList as `rectangle`, from the 45 models that
 hold all the distinct sheet lists but backups and PackingSolver's bug models (196 files, 185
 distinct; 5 mm spacing and 15 mm margin in most): 182 at OpenCutList's cost, both seeds, 3 one
-sheet above, OpenCutList's plan at our bound on all three. Two are where free placement saves a
+sheet above, OpenCutList's solution at our bound on all three. Two are where free placement saves a
 sheet (OpenCutList's guillotine 5 and 11 sheets, its rectangle 4 and 10); the third is the one
 real list our guillotine misses already (92 % full). Of the 194 files matched to their guillotine
 twin, OpenCutList's rectangle takes as many sheets as its guillotine on 192, one fewer on 2.
@@ -415,7 +416,7 @@ a free search would win the two sheets left, the question of 0004.
 
 ## 2026-12-02 — Sheets: the first cuts strictly the way set — kept
 
-Skraft's issue #25: asked for first cuts across the width, a plan cut the sheet in columns
+Skraft's issue #25: asked for first cuts across the width, a solution cut the sheet in columns
 first, valid only by counting a first stage without a cut (the literature's convention). With a
 way set, a sheet's root split now runs that way, unless one of its parts is a piece — spanning
 the sheet across the first cuts, it leaves no room for one; `skip_first_stage` keeps the old
@@ -429,7 +430,7 @@ and the real cut lists unchanged — but only 4 of the 354 real lists set a way.
 
 ## 2026-12-03 — Sheets: pieces moved into their sheet's offcuts — dropped
 
-Skraft's issue #25, its plan once the first cuts ran the way set: parts of a kind left alone
+Skraft's issue #25, its solution once the first cuts ran the way set: parts of a kind left alone
 beside others while their kind's column had room. After the polish, each piece moved into an
 offcut of its sheet, the offcuts it left merged, while a move kept no less offcut value and no
 more cuts, one of them strictly.
@@ -440,7 +441,7 @@ all 254 instances, both seeds; saw cuts 5562 → 5550 (seed 1, 7 lists with fewe
 on all 135; median time per instance +5 to +23 %, a loaded machine. On the issue's list, 27 → 25
 cuts, 10 → 8 offcuts of the same area.
 
-Dropped: seen in the app, the plan reads worse than before — the waste left in pockets inside
-the columns —, which the bench's figures do not see. A plan's readability is not measured; the
+Dropped: seen in the app, the solution reads worse than before — the waste left in pockets inside
+the columns —, which the bench's figures do not see. A solution's readability is not measured; the
 pieces of a kind grouped would need a measure of their own before another try
 (`attempt/pieces-into-offcuts`).

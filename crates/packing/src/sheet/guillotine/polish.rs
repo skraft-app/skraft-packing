@@ -14,17 +14,17 @@
 
 use super::{CHOICES, Content, Cut, FirstCuts, Guillotine, ORDERS, Opening, SPLITS, SheetStock, order_key, pack};
 use crate::Length;
-use crate::{Bin, Instance, Plan};
+use crate::{Bin, Instance, Solution};
 
 /// `tolerance`: how much offcut value a layout may give up for fewer cuts (3 % by default: on the
 /// real cut lists, it saves a few cuts and never makes the largest offcut smaller).
-pub(super) fn polish(instance: &Instance<Guillotine>, plan: &mut Plan<Guillotine>, tolerance: f64) {
+pub(super) fn polish(instance: &Instance<Guillotine>, solution: &mut Solution<Guillotine>, tolerance: f64) {
     if instance.keep.is_none() {
         return;
     }
-    for sheet in &mut plan.bins {
+    for sheet in &mut solution.bins {
         let items: Vec<usize> = sheet.placements().iter().map(|p| p.item).collect();
-        let value = |cut: &Cut| instance.kept_value(&Plan { bins: vec![Bin { stock: sheet.stock, layout: cut.clone() }] });
+        let value = |cut: &Cut| instance.kept_value(&Solution { bins: vec![Bin { stock: sheet.stock, layout: cut.clone() }] });
         let mut candidates = vec![sheet.layout.clone()];
         candidates.extend(layouts(instance, sheet.stock, &items));
         for along_x in [true, false] {
@@ -143,7 +143,7 @@ mod tests {
     fn the_pieces_are_squeezed_into_a_band_for_one_offcut() {
         // Three 1568 or 1535 × 510 pieces on a 2520 × 1870 sheet, trimmed by 15, a spacing of 5:
         // stacked in a 1568 band along the length, they leave one 932 × 1855 offcut, past the far
-        // trims (OpenCutList's plan of this cut list).
+        // trims (OpenCutList's solution of this cut list).
         let inst = Instance {
             stock: vec![SheetStock::format(25200, 18700)],
             spacing: 50,
@@ -155,9 +155,9 @@ mod tests {
                 RectItem { length: 15350, width: 5100, copies: 2, rotate: false },
             ],
         };
-        let plan = solve(&inst).unwrap();
-        assert_eq!(check(&inst, &plan), Ok(()));
-        let largest = offcuts(&inst, &plan).into_iter().max_by_key(|o| o.length * o.width).unwrap();
+        let solution = solve(&inst).unwrap();
+        assert_eq!(check(&inst, &solution), Ok(()));
+        let largest = offcuts(&inst, &solution).into_iter().max_by_key(|o| o.length * o.width).unwrap();
         assert_eq!((largest.length, largest.width), (9320, 18550));
     }
 }

@@ -1,7 +1,7 @@
 //! Parts cut from sheets by guillotine cuts — each cut straight across the piece it splits, as
 //! a panel saw does (docs/model/packing.md#sheets).
 //!
-//! A part may be turned a quarter turn when its grain allows it (`RectItem::rotate`). A plan is
+//! A part may be turned a quarter turn when its grain allows it (`RectItem::rotate`). A solution is
 //! each sheet's cut tree (decision 0002): the placements follow from it.
 
 mod last;
@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 use super::{Placement, RectItem, SheetStock};
 use crate::hash::QuickHash;
-use crate::{Bin, Cost, Instance, Length, PackingError, Plan, Problem};
+use crate::{Bin, Cost, Instance, Length, PackingError, Problem, Solution};
 
 /// Parts cut from sheets by guillotine cuts, and the rules of the cuts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,12 +45,12 @@ impl Problem for Guillotine {
         instance.solvable()
     }
 
-    fn solve_with(instance: &Instance<Guillotine>, settings: &GuillotineSettings) -> Result<Plan<Guillotine>, PackingError> {
+    fn solve_with(instance: &Instance<Guillotine>, settings: &GuillotineSettings) -> Result<Solution<Guillotine>, PackingError> {
         solve_with(instance, settings)
     }
 
-    fn check(instance: &Instance<Guillotine>, plan: &Plan<Guillotine>) -> Result<(), PackingError> {
-        check(instance, plan)
+    fn check(instance: &Instance<Guillotine>, solution: &Solution<Guillotine>) -> Result<(), PackingError> {
+        check(instance, solution)
     }
 
     fn lower_bound(instance: &Instance<Guillotine>) -> u64 {
@@ -118,7 +118,7 @@ pub enum Content {
     Split { along_x: bool, parts: Vec<Cut> },
 }
 
-/// An offcut of a sheet: a rectangle its plan leaves uncut, reaching the sheet's edges past the
+/// An offcut of a sheet: a rectangle its solution leaves uncut, reaching the sheet's edges past the
 /// trims opposite its origin when it touches them (docs/model/packing.md#sheets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offcut {
@@ -129,10 +129,10 @@ pub struct Offcut {
     pub width: Length,
 }
 
-/// Every rectangle a plan leaves uncut, worth keeping or not.
-pub fn offcuts(instance: &Instance<Guillotine>, plan: &Plan<Guillotine>) -> Vec<Offcut> {
+/// Every rectangle a solution leaves uncut, worth keeping or not.
+pub fn offcuts(instance: &Instance<Guillotine>, solution: &Solution<Guillotine>) -> Vec<Offcut> {
     let mut all = Vec::new();
-    for (s, sheet) in plan.bins.iter().enumerate() {
+    for (s, sheet) in solution.bins.iter().enumerate() {
         sheet.layout.offcuts(&mut |c| all.push(instance.reach(s, sheet.stock, c)));
     }
     all
@@ -150,10 +150,10 @@ pub struct SawCut {
     pub stage: u32,
 }
 
-/// The offcuts of a plan worth keeping: the trees' offcuts at least `keep`, either way.
-pub fn kept_offcuts(instance: &Instance<Guillotine>, plan: &Plan<Guillotine>) -> Vec<Offcut> {
+/// The offcuts of a solution worth keeping: the trees' offcuts at least `keep`, either way.
+pub fn kept_offcuts(instance: &Instance<Guillotine>, solution: &Solution<Guillotine>) -> Vec<Offcut> {
     let mut kept = Vec::new();
-    for (s, sheet) in plan.bins.iter().enumerate() {
+    for (s, sheet) in solution.bins.iter().enumerate() {
         sheet.layout.offcuts(&mut |c| {
             let offcut = instance.reach(s, sheet.stock, c);
             if instance.worth_keeping(&offcut) {
@@ -313,9 +313,9 @@ impl Instance<Guillotine> {
         value
     }
 
-    /// The value of a plan's kept offcuts.
-    pub fn kept_value(&self, plan: &Plan<Guillotine>) -> i128 {
-        plan.bins.iter().map(|sheet| self.kept(sheet)).sum()
+    /// The value of a solution's kept offcuts.
+    pub fn kept_value(&self, solution: &Solution<Guillotine>) -> i128 {
+        solution.bins.iter().map(|sheet| self.kept(sheet)).sum()
     }
 
     /// The stocks a new sheet is taken from, in turn: the cheapest per area first, then the
@@ -343,7 +343,7 @@ impl Instance<Guillotine> {
     }
 }
 
-/// The fewest sheets any plan needs: the best of Martello and Vigo's projections and L2, and
+/// The fewest sheets any solution needs: the best of Martello and Vigo's projections and L2, and
 /// of the area bounds through Fekete and Schepers' dual feasible functions (`sheet/bound.rs`).
 pub(crate) fn lower_bound(instance: &Instance<Guillotine>) -> u64 {
     super::bound::lower_bound(instance)
@@ -474,16 +474,17 @@ impl Tree {
 
 /// Places the pieces one by one in the order `order`, each in the free rectangle of any sheet
 /// opened that `choice` prefers, a new sheet when none has room; the rest of the rectangle is
-/// cut in two by `split`. Every cut runs across the rectangle it splits, so the plan is a
+/// cut in two by `split`. Every cut runs across the rectangle it splits, so the solution is a
 /// guillotine one (Jylänki's « guillotine » heuristic, the global best fit).
 ///
 /// A new sheet is cut from the cheapest stock per area that takes the piece; at the end, each
 /// sheet moves to the cheapest stock its pieces still fit (`downsize`).
-pub fn greedy(instance: &Instance<Guillotine>, order: Order, choice: Choice, split: Split) -> Result<Plan<Guillotine>, PackingError> {
+pub fn greedy(instance: &Instance<Guillotine>, order: Order, choice: Choice, split: Split) -> Result<Solution<Guillotine>, PackingError> {
     instance.validate()?;
-    let mut plan = pack(instance, &pieces(instance, order), choice, split, &Opening::new(instance)).ok_or(PackingError::NotEnoughStock)?;
-    downsize(instance, &mut plan, &mut 0, &mut Failed::default());
-    Ok(plan)
+    let mut solution =
+        pack(instance, &pieces(instance, order), choice, split, &Opening::new(instance)).ok_or(PackingError::NotEnoughStock)?;
+    downsize(instance, &mut solution, &mut 0, &mut Failed::default());
+    Ok(solution)
 }
 
 /// The greedy's settings a single sheet's pieces are laid out again with, tried in turn until
@@ -504,8 +505,8 @@ pub(crate) fn lay_out(instance: &Instance<Guillotine>, items: &mut [usize], t: u
         for choice in CHOICES {
             for split in LAYOUT_SPLITS {
                 *spent += items.len() as u64;
-                if let Some(mut plan) = pack(instance, items, choice, split, &open) {
-                    return Some(plan.bins.remove(0).layout);
+                if let Some(mut solution) = pack(instance, items, choice, split, &open) {
+                    return Some(solution.bins.remove(0).layout);
                 }
             }
         }
@@ -543,24 +544,24 @@ impl Failed {
 
 /// Each sheet moved to a cheaper stock with a copy left, the cheapest its pieces still fit, the
 /// fullest sheets first.
-pub(crate) fn downsize(instance: &Instance<Guillotine>, plan: &mut Plan<Guillotine>, spent: &mut u64, failed: &mut Failed) {
+pub(crate) fn downsize(instance: &Instance<Guillotine>, solution: &mut Solution<Guillotine>, spent: &mut u64, failed: &mut Failed) {
     if instance.stock.len() < 2 {
         return;
     }
     let mut left = instance.copies();
-    for sheet in &plan.bins {
+    for sheet in &solution.bins {
         if let Some(n) = &mut left[sheet.stock] {
             *n -= 1;
         }
     }
     let area = |t: usize| instance.inner(t).l as i128 * instance.inner(t).w as i128;
-    let mut order: Vec<usize> = (0..plan.bins.len()).collect();
-    order.sort_by_key(|&s| std::cmp::Reverse(pieces_area(instance, &plan.bins[s].layout)));
+    let mut order: Vec<usize> = (0..solution.bins.len()).collect();
+    order.sort_by_key(|&s| std::cmp::Reverse(pieces_area(instance, &solution.bins[s].layout)));
     let mut cheaper: Vec<usize> = (0..instance.stock.len()).collect();
     cheaper.sort_by_key(|&t| (instance.stock[t].cost(), t));
     for s in order {
-        let current = plan.bins[s].stock;
-        let needed = pieces_area(instance, &plan.bins[s].layout);
+        let current = solution.bins[s].stock;
+        let needed = pieces_area(instance, &solution.bins[s].layout);
         for &t in &cheaper {
             if instance.stock[t].cost() >= instance.stock[current].cost() {
                 break;
@@ -568,7 +569,7 @@ pub(crate) fn downsize(instance: &Instance<Guillotine>, plan: &mut Plan<Guilloti
             if left[t] == Some(0) || area(t) < needed {
                 continue;
             }
-            let mut items: Vec<usize> = plan.bins[s].placements().iter().map(|p| p.item).collect();
+            let mut items: Vec<usize> = solution.bins[s].placements().iter().map(|p| p.item).collect();
             if let Some(cut) = lay_out(instance, &mut items, t, spent, failed) {
                 if let Some(n) = &mut left[current] {
                     *n += 1;
@@ -576,7 +577,7 @@ pub(crate) fn downsize(instance: &Instance<Guillotine>, plan: &mut Plan<Guilloti
                 if let Some(n) = &mut left[t] {
                     *n -= 1;
                 }
-                plan.bins[s] = Bin { stock: t, layout: cut };
+                solution.bins[s] = Bin { stock: t, layout: cut };
                 break;
             }
         }
@@ -696,7 +697,7 @@ pub(crate) fn pack(
     choice: Choice,
     split: Split,
     open: &Opening,
-) -> Option<Plan<Guillotine>> {
+) -> Option<Solution<Guillotine>> {
     let spacing = instance.spacing;
     let mut left = open.left.clone();
     let mut tree = Tree { nodes: Vec::with_capacity(4 * sequence.len() + 1) };
@@ -789,7 +790,7 @@ pub(crate) fn pack(
         }
         most[s] = free[s].iter().fold((0, 0), |(l, w), slot| (l.max(slot.rect.l), w.max(slot.rect.w)));
     }
-    Some(Plan { bins: roots.iter().map(|&(root, stock)| Bin { stock, layout: tree.cut(root) }).collect() })
+    Some(Solution { bins: roots.iter().map(|&(root, stock)| Bin { stock, layout: tree.cut(root) }).collect() })
 }
 fn score(choice: Choice, rect: &Rect, l: Length, w: Length) -> (Length, Length) {
     let (dl, dw) = (rect.l - l, rect.w - w);
@@ -821,7 +822,7 @@ fn pieces(instance: &Instance<Guillotine>, order: Order) -> Vec<usize> {
 }
 
 /// How long the sheets' search goes on. Its work is counted, not timed: no clock, and a run
-/// gives the same plan every time.
+/// gives the same solution every time.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GuillotineSettings {
     /// Pieces the ruin and recreate may lay, all its attempts together.
@@ -829,10 +830,10 @@ pub struct GuillotineSettings {
     /// Attempts in a row without progress — neither a sheet fewer nor the least filled sheet
     /// emptier — after which the search stops.
     pub stall: u32,
-    /// The same once the plan is at the cost bound, with offcuts to keep: only they are left to
+    /// The same once the solution is at the cost bound, with offcuts to keep: only they are left to
     /// improve, and the polish does most of it.
     pub stall_at_bound: u32,
-    /// Passes of the value correction over sheets, each a whole plan.
+    /// Passes of the value correction over sheets, each a whole solution.
     pub svc_passes: u32,
     /// Nodes its knapsacks may visit, all passes together.
     pub svc_budget: u64,
@@ -854,7 +855,7 @@ pub struct GuillotineSettings {
     pub ruin_most: u32,
     pub shake: f64,
     /// The value correction's power (`power.rs`): swept from 1 to `power_top` over the first
-    /// `power_sweep` passes, then drawn within `power_jitter` around the best plan's.
+    /// `power_sweep` passes, then drawn within `power_jitter` around the best solution's.
     pub power_sweep: u32,
     pub power_top: f64,
     pub power_jitter: f64,
@@ -896,26 +897,26 @@ impl Default for GuillotineSettings {
 
 /// `solve_with` with the default settings.
 #[cfg(test)]
-pub(crate) fn solve(instance: &Instance<Guillotine>) -> Result<Plan<Guillotine>, PackingError> {
+pub(crate) fn solve(instance: &Instance<Guillotine>) -> Result<Solution<Guillotine>, PackingError> {
     solve_with(instance, &GuillotineSettings::default())
 }
 
-/// The best plan of the solvers: the greedy over every order, choice and split; then, while
+/// The best solution of the solvers: the greedy over every order, choice and split; then, while
 /// above the cost bound, the value correction over sheets when the copies count, ruin and
 /// recreate from the best so far, a complete search emptying the last sheets, and a search over
 /// strips for fewer sheets.
-pub(crate) fn solve_with(instance: &Instance<Guillotine>, settings: &GuillotineSettings) -> Result<Plan<Guillotine>, PackingError> {
+pub(crate) fn solve_with(instance: &Instance<Guillotine>, settings: &GuillotineSettings) -> Result<Solution<Guillotine>, PackingError> {
     let mut best = best_greedy(instance)?;
     let bound = cost_bound(instance);
-    let done = |plan: &Plan<Guillotine>| instance.cost(plan) <= bound && instance.keep.is_none();
+    let done = |solution: &Solution<Guillotine>| instance.cost(solution) <= bound && instance.keep.is_none();
     // No piece, no sheet: nothing to improve, even with offcuts to keep.
     if best.bins.is_empty() || done(&best) {
         return Ok(best);
     }
     if svc::worth_it(instance)
-        && let Some(plan) = svc::sequential_value_correction(instance, settings, bound, &best)
+        && let Some(solution) = svc::sequential_value_correction(instance, settings, bound, &best)
     {
-        best = plan;
+        best = solution;
         if done(&best) {
             return Ok(best);
         }
@@ -938,7 +939,7 @@ pub(crate) fn solve_with(instance: &Instance<Guillotine>, settings: &GuillotineS
     Ok(best)
 }
 
-/// The least any plan costs: with one format alone, its cost times the fewest sheets; else the
+/// The least any solution costs: with one format alone, its cost times the fewest sheets; else the
 /// cheapest stock per area first, the pieces' areas (grown by the spacing) split at will.
 pub(crate) fn cost_bound(instance: &Instance<Guillotine>) -> Cost {
     if let [only] = instance.stock.as_slice()
@@ -971,21 +972,21 @@ fn fractional(instance: &Instance<Guillotine>, mut area: i128, left: &[Option<u6
     cost.min(Cost::MAX as i128) as Cost
 }
 
-/// The best plan of the greedy over every order, choice and split: the cheapest, then the one
+/// The best solution of the greedy over every order, choice and split: the cheapest, then the one
 /// keeping most, then the least used on the last sheet (the largest offcut).
-pub fn best_greedy(instance: &Instance<Guillotine>) -> Result<Plan<Guillotine>, PackingError> {
+pub fn best_greedy(instance: &Instance<Guillotine>) -> Result<Solution<Guillotine>, PackingError> {
     instance.validate()?;
     // (cost, kept value reversed, last sheet's area): the smaller the better.
     type Key = (Cost, std::cmp::Reverse<i128>, i128);
-    let mut best: Option<(Key, Plan<Guillotine>)> = None;
+    let mut best: Option<(Key, Solution<Guillotine>)> = None;
     for order in ORDERS {
         for choice in CHOICES {
             for split in SPLITS {
-                let plan = greedy(instance, order, choice, split)?;
-                let last = plan.bins.last().map_or(0, |sheet| pieces_area(instance, &sheet.layout));
-                let key = (instance.cost(&plan), std::cmp::Reverse(instance.kept_value(&plan)), last);
+                let solution = greedy(instance, order, choice, split)?;
+                let last = solution.bins.last().map_or(0, |sheet| pieces_area(instance, &sheet.layout));
+                let key = (instance.cost(&solution), std::cmp::Reverse(instance.kept_value(&solution)), last);
                 if best.as_ref().is_none_or(|b| key < b.0) {
-                    best = Some((key, plan));
+                    best = Some((key, solution));
                 }
             }
         }
@@ -998,14 +999,14 @@ fn pieces_area(instance: &Instance<Guillotine>, sheet: &Cut) -> i128 {
     sheet.placements().iter().map(|p| instance.items[p.item].length as i128 * instance.items[p.item].width as i128).sum()
 }
 
-/// Checks `plan` cuts exactly the instance's pieces from its sheets: each sheet from a stock with
-/// a copy left, each tree's root the sheet within its trims, each split's parts side by side across it with the spacing between them, each
+/// Checks `solution` cuts exactly the instance's pieces from its sheets: each sheet from a stock
+/// with a copy left, each tree's root the sheet within its trims, each split's parts side by side across it with the spacing between them, each
 /// piece exactly its rectangle and turned only if its item may be.
-pub(crate) fn check(instance: &Instance<Guillotine>, plan: &Plan<Guillotine>) -> Result<(), PackingError> {
+pub(crate) fn check(instance: &Instance<Guillotine>, solution: &Solution<Guillotine>) -> Result<(), PackingError> {
     instance.validate()?;
     let mut placed = vec![0u64; instance.items.len()];
     let mut used = vec![0u64; instance.stock.len()];
-    for (s, sheet) in plan.bins.iter().enumerate() {
+    for (s, sheet) in solution.bins.iter().enumerate() {
         if sheet.stock >= instance.stock.len() {
             return Err(PackingError::UnknownStock(sheet.stock));
         }
@@ -1122,9 +1123,9 @@ mod tests {
         }
     }
 
-    /// A plan of these trees, each a sheet of the first stock.
-    fn plan(cuts: Vec<Cut>) -> Plan<Guillotine> {
-        Plan { bins: cuts.into_iter().map(|cut| Bin { stock: 0, layout: cut }).collect() }
+    /// A solution of these trees, each a sheet of the first stock.
+    fn solution(cuts: Vec<Cut>) -> Solution<Guillotine> {
+        Solution { bins: cuts.into_iter().map(|cut| Bin { stock: 0, layout: cut }).collect() }
     }
 
     fn leaf(x: Length, y: Length, length: Length, width: Length, content: Content) -> Cut {
@@ -1170,18 +1171,18 @@ mod tests {
     fn four_quarters_fill_a_sheet_with_the_spacing() {
         // 2 × 48 + 4 = 100 both ways.
         let inst = instance(100, 100, 4, &[(48, 48, 4, false)]);
-        let plan = solve(&inst).unwrap();
-        assert_eq!(plan.bins.len(), 1);
-        check(&inst, &plan).unwrap();
+        let solution = solve(&inst).unwrap();
+        assert_eq!(solution.bins.len(), 1);
+        check(&inst, &solution).unwrap();
         assert_eq!(lower_bound(&inst), 1);
     }
 
     #[test]
     fn rotation_lets_a_part_fit() {
         let inst = instance(100, 50, 0, &[(40, 90, 1, true)]);
-        let plan = solve(&inst).unwrap();
-        assert!(plan.bins[0].placements()[0].turned);
-        check(&inst, &plan).unwrap();
+        let solution = solve(&inst).unwrap();
+        assert!(solution.bins[0].placements()[0].turned);
+        check(&inst, &solution).unwrap();
         let grain = instance(100, 50, 0, &[(40, 90, 1, false)]);
         assert_eq!(solve(&grain), Err(PackingError::ItemTooLarge(0)));
     }
@@ -1197,10 +1198,10 @@ mod tests {
     fn margins_frame_every_sheet() {
         // 100 − 2 × 5 = 90: two pieces of 45 side by side, from the margin on.
         let inst = Instance { margin: 5, ..instance(100, 50, 0, &[(45, 40, 2, false)]) };
-        let plan = solve(&inst).unwrap();
-        assert_eq!(plan.bins.len(), 1);
-        check(&inst, &plan).unwrap();
-        assert!(plan.bins[0].placements().iter().all(|p| p.x >= 5 && p.y == 5));
+        let solution = solve(&inst).unwrap();
+        assert_eq!(solution.bins.len(), 1);
+        check(&inst, &solution).unwrap();
+        assert!(solution.bins[0].placements().iter().all(|p| p.x >= 5 && p.y == 5));
         let too_long = Instance { margin: 5, ..instance(100, 50, 0, &[(91, 40, 1, false)]) };
         assert_eq!(solve(&too_long), Err(PackingError::ItemTooLarge(0)));
     }
@@ -1210,7 +1211,7 @@ mod tests {
         // A sheet 100 × 30, two pieces of 40 × 30 cut across its length, the rest an offcut.
         let inst = instance(100, 30, 2, &[(40, 30, 2, false)]);
         let piece = |x| leaf(x, 0, 40, 30, Content::Piece { item: 0, turned: false });
-        let tree = |parts| plan(vec![leaf(0, 0, 100, 30, Content::Split { along_x: true, parts })]);
+        let tree = |parts| solution(vec![leaf(0, 0, 100, 30, Content::Split { along_x: true, parts })]);
         let good = tree(vec![piece(0), piece(42), leaf(84, 0, 16, 30, Content::Offcut)]);
         check(&inst, &good).unwrap();
         assert_eq!(good.bins[0].placements().iter().map(|p| p.x).collect::<Vec<_>>(), vec![0, 42]);
@@ -1227,14 +1228,14 @@ mod tests {
     #[test]
     fn a_piece_taken_becomes_an_offcut() {
         let inst = instance(100, 100, 0, &[(30, 30, 3, false)]);
-        let mut plan = solve(&inst).unwrap();
-        let item = plan.bins[0].layout.take_piece(1);
+        let mut solution = solve(&inst).unwrap();
+        let item = solution.bins[0].layout.take_piece(1);
         assert_eq!(item, Some(0));
-        assert_eq!(plan.bins[0].placements().len(), 2);
+        assert_eq!(solution.bins[0].placements().len(), 2);
         // The last pieces taken, no cut is left.
-        plan.bins[0].layout.take_piece(0);
-        plan.bins[0].layout.take_piece(0);
-        assert_eq!(plan.bins[0].layout.content, Content::Offcut);
+        solution.bins[0].layout.take_piece(0);
+        solution.bins[0].layout.take_piece(0);
+        assert_eq!(solution.bins[0].layout.content, Content::Offcut);
     }
 
     #[test]
@@ -1247,7 +1248,7 @@ mod tests {
         };
         let piece = |x, y, l, w, item| leaf(x, y, l, w, Content::Piece { item, turned: false });
         let split = |x, y, l, w, along_x, parts| leaf(x, y, l, w, Content::Split { along_x, parts });
-        let three = plan(vec![split(
+        let three = solution(vec![split(
             0,
             0,
             100,
@@ -1290,7 +1291,7 @@ mod tests {
             ..instance(100, 100, 0, &[(40, 100, 1, false), (60, 50, 2, false)])
         };
         let piece = |x, y, l, w, item| leaf(x, y, l, w, Content::Piece { item, turned: false });
-        let columns = plan(vec![leaf(
+        let columns = solution(vec![leaf(
             0,
             0,
             100,
@@ -1304,15 +1305,15 @@ mod tests {
             },
         )]);
         check(&inst, &columns).unwrap();
-        let plan = solve(&inst).unwrap();
-        check(&inst, &plan).unwrap();
-        assert_eq!(plan.bins.len(), 1);
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(solution.bins.len(), 1);
     }
 
     #[test]
     fn the_first_cuts_run_the_way_set() {
         // Skraft's issue #25: a sheet 2440 × 1220, a margin of 10 and a kerf of 3.2 (in tenths),
-        // parts that may not turn. With the first stage free to have no cut, the plans cut the
+        // parts that may not turn. With the first stage free to have no cut, the solutions cut the
         // sheets in columns first; the first cuts across the width must run across the width.
         let parts = [(4000, 5000, 6, false), (1000, 5000, 6, false), (5000, 5000, 6, false)];
         for items in [&parts[..2], &parts[..]] {
@@ -1322,9 +1323,9 @@ mod tests {
                 keep: Some((0, 0)),
                 ..instance(24400, 12200, 32, items)
             };
-            let plan = solve(&inst).unwrap();
-            check(&inst, &plan).unwrap();
-            for sheet in &plan.bins {
+            let solution = solve(&inst).unwrap();
+            check(&inst, &solution).unwrap();
+            for sheet in &solution.bins {
                 assert!(matches!(sheet.layout.content, Content::Split { along_x: false, .. }), "{:?}", sheet.layout);
             }
         }
@@ -1339,7 +1340,7 @@ mod tests {
             ..instance(100, 100, 0, &[(30, 25, 1, false)])
         };
         let recut = |rest: Content| {
-            plan(vec![leaf(
+            solution(vec![leaf(
                 0,
                 0,
                 100,
@@ -1384,7 +1385,7 @@ mod tests {
     }
 
     #[test]
-    fn random_staged_instances_give_valid_plans() {
+    fn random_staged_instances_give_valid_solutions() {
         let mut rng = crate::rng::Rng(13);
         for _ in 0..100 {
             let (length, width) = (rng.range(50, 300), rng.range(50, 300));
@@ -1397,9 +1398,9 @@ mod tests {
                 rules: Guillotine { stages, first_cuts, ..Guillotine::default() },
                 ..instance(length, width, rng.range(0, 3), &items)
             };
-            let plan = solve_with(&inst, &quick()).unwrap();
-            check(&inst, &plan).unwrap();
-            assert!(plan.bins.len() as u64 >= lower_bound(&inst));
+            let solution = solve_with(&inst, &quick()).unwrap();
+            check(&inst, &solution).unwrap();
+            assert!(solution.bins.len() as u64 >= lower_bound(&inst));
         }
     }
 
@@ -1412,10 +1413,10 @@ mod tests {
             stock: vec![SheetStock::format(100, 100), offcut],
             ..instance(100, 100, 0, &[(90, 90, 1, false), (40, 40, 1, false)])
         };
-        let plan = solve(&inst).unwrap();
-        check(&inst, &plan).unwrap();
-        assert_eq!(inst.cost(&plan), 10_000);
-        assert_eq!(plan.bins.iter().filter(|s| s.stock == 1).count(), 1);
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(inst.cost(&solution), 10_000);
+        assert_eq!(solution.bins.iter().filter(|s| s.stock == 1).count(), 1);
     }
 
     #[test]
@@ -1425,26 +1426,26 @@ mod tests {
             stock: vec![SheetStock::format(100, 100), SheetStock::format(100, 50)],
             ..instance(100, 100, 0, &[(45, 45, 2, false)])
         };
-        let plan = solve(&inst).unwrap();
-        check(&inst, &plan).unwrap();
-        assert_eq!(inst.cost(&plan), 5_000);
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(inst.cost(&solution), 5_000);
         // At a price, the large sheet is cheaper.
         let mut priced = inst.clone();
         priced.stock[0].cost = Some(1_000);
-        let plan = solve(&priced).unwrap();
-        check(&priced, &plan).unwrap();
-        assert_eq!(priced.cost(&plan), 1_000);
+        let solution = solve(&priced).unwrap();
+        check(&priced, &solution).unwrap();
+        assert_eq!(priced.cost(&solution), 1_000);
     }
 
     #[test]
     fn offcuts_worth_keeping_gather() {
         // A sheet 100 × 100, two pieces 50 × 50 and two 50 × 20: one sheet either way. Kept from
-        // 50 × 50, the plan leaves the square 50 × 50 corner free in one piece.
+        // 50 × 50, the solution leaves the square 50 × 50 corner free in one piece.
         let inst = Instance { keep: Some((50, 50)), ..instance(100, 100, 0, &[(50, 50, 2, false), (50, 20, 2, false)]) };
-        let plan = solve(&inst).unwrap();
-        check(&inst, &plan).unwrap();
-        assert_eq!(plan.bins.len(), 1);
-        let kept = kept_offcuts(&inst, &plan);
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(solution.bins.len(), 1);
+        let kept = kept_offcuts(&inst, &solution);
         assert_eq!(kept.len(), 1);
         assert!(kept[0].length >= 50 && kept[0].width >= 50);
     }
@@ -1455,13 +1456,13 @@ mod tests {
         let inst = Instance { stock: vec![one], ..instance(100, 100, 0, &[(60, 60, 2, false)]) };
         assert_eq!(solve(&inst), Err(PackingError::NotEnoughStock));
         let free = Cut { x: 0, y: 0, length: 100, width: 100, content: Content::Offcut };
-        let two = plan(vec![free.clone(), free]);
+        let two = solution(vec![free.clone(), free]);
         let empty = Instance { items: Vec::new(), ..inst };
         assert_eq!(check(&empty, &two), Err(PackingError::StockExceeded(0)));
     }
 
     #[test]
-    fn random_stocks_give_valid_plans_above_the_cost_bound() {
+    fn random_stocks_give_valid_solutions_above_the_cost_bound() {
         let mut rng = crate::rng::Rng(17);
         for _ in 0..60 {
             let (length, width) = (rng.range(80, 300), rng.range(80, 300));
@@ -1482,14 +1483,14 @@ mod tests {
                 keep: (rng.range(0, 1) == 1).then(|| (rng.range(1, length), rng.range(1, width))),
                 ..instance(length, width, rng.range(0, 3), &items)
             };
-            let plan = solve_with(&inst, &quick()).unwrap();
-            check(&inst, &plan).unwrap();
-            assert!(inst.cost(&plan) >= cost_bound(&inst));
+            let solution = solve_with(&inst, &quick()).unwrap();
+            check(&inst, &solution).unwrap();
+            assert!(inst.cost(&solution) >= cost_bound(&inst));
         }
     }
 
     #[test]
-    fn random_instances_give_valid_plans_above_the_bound() {
+    fn random_instances_give_valid_solutions_above_the_bound() {
         let mut rng = crate::rng::Rng(11);
         for _ in 0..100 {
             let (length, width) = (rng.range(50, 300), rng.range(50, 300));
@@ -1501,9 +1502,9 @@ mod tests {
                 })
                 .collect();
             let inst = Instance { margin, ..instance(length, width, spacing, &items) };
-            let plan = solve_with(&inst, &quick()).unwrap();
-            check(&inst, &plan).unwrap();
-            assert!(plan.bins.len() as u64 >= lower_bound(&inst));
+            let solution = solve_with(&inst, &quick()).unwrap();
+            check(&inst, &solution).unwrap();
+            assert!(solution.bins.len() as u64 >= lower_bound(&inst));
         }
     }
 
@@ -1520,9 +1521,9 @@ mod tests {
             sheet.cuts(),
             vec![SawCut { x: 4, y: 0, length: 10, across_x: true, stage: 1 }, SawCut { x: 0, y: 6, length: 4, across_x: false, stage: 2 },]
         );
-        let plan = Plan { bins: vec![Bin { stock: 0, layout: sheet }] };
+        let solution = Solution { bins: vec![Bin { stock: 0, layout: sheet }] };
         let inst = instance(10, 10, 1, &[(4, 6, 1, false)]);
-        let areas: Vec<Length> = offcuts(&inst, &plan).iter().map(|o| o.length * o.width).collect();
+        let areas: Vec<Length> = offcuts(&inst, &solution).iter().map(|o| o.length * o.width).collect();
         assert_eq!(areas, vec![12, 50]);
     }
 
@@ -1534,10 +1535,10 @@ mod tests {
         let piece = Cut { x: 1, y: 1, length: 4, width: 8, content: Content::Piece { item: 0, turned: false } };
         let rest = Cut { x: 5, y: 1, length: 4, width: 8, content: Content::Offcut };
         let cut = Cut { x: 1, y: 1, length: 8, width: 8, content: Content::Split { along_x: true, parts: vec![piece, rest] } };
-        let plan = Plan { bins: vec![Bin { stock: 0, layout: cut }] };
-        assert_eq!(check(&inst, &plan), Ok(()));
-        assert_eq!(offcuts(&inst, &plan), vec![Offcut { sheet: 0, x: 5, y: 1, length: 5, width: 9 }]);
+        let solution = Solution { bins: vec![Bin { stock: 0, layout: cut }] };
+        assert_eq!(check(&inst, &solution), Ok(()));
+        assert_eq!(offcuts(&inst, &solution), vec![Offcut { sheet: 0, x: 5, y: 1, length: 5, width: 9 }]);
         let keep = Instance { keep: Some((5, 9)), ..inst };
-        assert_eq!(kept_offcuts(&keep, &plan).len(), 1);
+        assert_eq!(kept_offcuts(&keep, &solution).len(), 1);
     }
 }

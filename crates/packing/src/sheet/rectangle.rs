@@ -1,18 +1,18 @@
-//! Parts laid freely on sheets, not cut through: a CNC router's or a laser's plan
+//! Parts laid freely on sheets, not cut through: a CNC router's or a laser's solution
 //! (docs/model/packing.md#free-placement, decision 0003).
 //!
-//! The sheets, the items and the placements are every rectangle's (`sheet`); a plan is each
+//! The sheets, the items and the placements are every rectangle's (`sheet`); a solution is each
 //! sheet's placements, no cut tree. Two pieces are at least the spacing apart along `x` or
 //! along `y`, every piece at least the margin from the sheet's edges — what OpenCutList gives
 //! PackingSolver as `fake_spacing` and `fake_trimming`.
 //!
-//! The solver lays guillotine plans: one is a free plan, and the best known guillotine costs
-//! are the free ones on all but about 2 % of the literature's instances (decision 0003). Which
+//! The solver lays guillotine solutions: one is a free solution, and the best known guillotine
+//! costs are the free ones on all but about 2 % of the literature's instances (decision 0003). Which
 //! search would lay parts freely is left to the decision shared with the nesting.
 
 use super::guillotine::{self, FirstCuts, Guillotine, GuillotineSettings};
 use super::{Placement, RectItem, SheetStock};
-use crate::{Bin, Cost, Instance, Length, PackingError, Plan, Problem};
+use crate::{Bin, Cost, Instance, Length, PackingError, Problem, Solution};
 
 /// Parts laid freely on sheets: no rules of its own. Two pieces are at least the spacing apart
 /// along `x` or along `y`: a tool's diameter.
@@ -22,7 +22,7 @@ pub struct Rectangle;
 impl Problem for Rectangle {
     type Stock = SheetStock;
     type Item = RectItem;
-    /// Its length and width either way, handed to the guillotine solver, which prefers the plan
+    /// Its length and width either way, handed to the guillotine solver, which prefers the solution
     /// keeping the largest.
     type Keep = (Length, Length);
     /// The sheet's pieces.
@@ -33,12 +33,12 @@ impl Problem for Rectangle {
         instance.guillotine().validate()
     }
 
-    fn solve_with(instance: &Instance<Rectangle>, settings: &RectangleSettings) -> Result<Plan<Rectangle>, PackingError> {
+    fn solve_with(instance: &Instance<Rectangle>, settings: &RectangleSettings) -> Result<Solution<Rectangle>, PackingError> {
         solve_with(instance, settings)
     }
 
-    fn check(instance: &Instance<Rectangle>, plan: &Plan<Rectangle>) -> Result<(), PackingError> {
-        check(instance, plan)
+    fn check(instance: &Instance<Rectangle>, solution: &Solution<Rectangle>) -> Result<(), PackingError> {
+        check(instance, solution)
     }
 
     fn lower_bound(instance: &Instance<Rectangle>) -> u64 {
@@ -50,7 +50,7 @@ impl Problem for Rectangle {
     }
 }
 
-/// How long the search goes on: the guillotine solver's, whose plans are this problem's for now
+/// How long the search goes on: the guillotine solver's, whose solutions are this problem's for now
 /// (decision 0005). A search laying parts freely would add its own.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RectangleSettings {
@@ -58,7 +58,7 @@ pub struct RectangleSettings {
 }
 
 impl Instance<Rectangle> {
-    /// The guillotine instance whose plans are this one's: the same stock, spacing, margin and
+    /// The guillotine instance whose solutions are this one's: the same stock, spacing, margin and
     /// items, no limit of stages.
     pub fn guillotine(&self) -> Instance<Guillotine> {
         Instance {
@@ -72,43 +72,43 @@ impl Instance<Rectangle> {
     }
 }
 
-/// A guillotine plan is a free one: each tree gives its placements.
-impl From<Plan<Guillotine>> for Plan<Rectangle> {
-    fn from(plan: Plan<Guillotine>) -> Self {
-        Plan { bins: plan.bins.iter().map(|bin| Bin { stock: bin.stock, layout: bin.placements() }).collect() }
+/// A guillotine solution is a free one: each tree gives its placements.
+impl From<Solution<Guillotine>> for Solution<Rectangle> {
+    fn from(solution: Solution<Guillotine>) -> Self {
+        Solution { bins: solution.bins.iter().map(|bin| Bin { stock: bin.stock, layout: bin.placements() }).collect() }
     }
 }
 
 /// `solve_with` with the default settings.
 #[cfg(test)]
-fn solve(instance: &Instance<Rectangle>) -> Result<Plan<Rectangle>, PackingError> {
+fn solve(instance: &Instance<Rectangle>) -> Result<Solution<Rectangle>, PackingError> {
     solve_with(instance, &RectangleSettings::default())
 }
 
-/// The plan of `instance`: its guillotine plan, each sheet's placements.
-fn solve_with(instance: &Instance<Rectangle>, settings: &RectangleSettings) -> Result<Plan<Rectangle>, PackingError> {
+/// The solution of `instance`: its guillotine solution, each sheet's placements.
+fn solve_with(instance: &Instance<Rectangle>, settings: &RectangleSettings) -> Result<Solution<Rectangle>, PackingError> {
     Ok(guillotine::solve_with(&instance.guillotine(), &settings.guillotine)?.into())
 }
 
-/// The fewest sheets of one format any plan takes: every rectangle's bounds
+/// The fewest sheets of one format any solution takes: every rectangle's bounds
 /// (docs/model/packing.md#free-placement).
 fn lower_bound(instance: &Instance<Rectangle>) -> u64 {
     super::bound::lower_bound(instance)
 }
 
-/// The least any plan costs, as `guillotine::cost_bound`.
+/// The least any solution costs, as `guillotine::cost_bound`.
 fn cost_bound(instance: &Instance<Rectangle>) -> Cost {
     guillotine::cost_bound(&instance.guillotine())
 }
 
-/// Checks `plan` lays exactly the instance's pieces on its sheets: each sheet from a stock with
+/// Checks `solution` lays exactly the instance's pieces on its sheets: each sheet from a stock with
 /// a copy left, each piece within the margin, turned only if its item may be, and two pieces of
 /// a sheet at least the spacing apart along `x` or along `y`.
-fn check(instance: &Instance<Rectangle>, plan: &Plan<Rectangle>) -> Result<(), PackingError> {
+fn check(instance: &Instance<Rectangle>, solution: &Solution<Rectangle>) -> Result<(), PackingError> {
     instance.validate()?;
     let mut placed = vec![0u64; instance.items.len()];
     let mut used = vec![0u64; instance.stock.len()];
-    for (s, sheet) in plan.bins.iter().enumerate() {
+    for (s, sheet) in solution.bins.iter().enumerate() {
         let stock = instance.stock.get(sheet.stock).ok_or(PackingError::UnknownStock(sheet.stock))?;
         used[sheet.stock] += 1;
         // Each piece's rectangle: x, y, its far corner.
@@ -161,19 +161,19 @@ mod tests {
         }
     }
 
-    fn one_sheet(placements: &[(usize, Length, Length)]) -> Plan<Rectangle> {
+    fn one_sheet(placements: &[(usize, Length, Length)]) -> Solution<Rectangle> {
         let placements = placements.iter().map(|&(item, x, y)| Placement { item, x, y, turned: false }).collect();
-        Plan { bins: vec![Bin { stock: 0, layout: placements }] }
+        Solution { bins: vec![Bin { stock: 0, layout: placements }] }
     }
 
     #[test]
-    fn solved_plans_are_valid_and_as_cheap_as_the_guillotine() {
+    fn solved_solutions_are_valid_and_as_cheap_as_the_guillotine() {
         let inst = instance(3, 5, &[(40, 20, 3), (25, 15, 4), (60, 30, 1)]);
-        let plan = solve(&inst).unwrap();
-        check(&inst, &plan).unwrap();
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
         let guillotine = guillotine::solve(&inst.guillotine()).unwrap();
-        assert_eq!(inst.cost(&plan), inst.guillotine().cost(&guillotine));
-        assert!(plan.bins.len() as u64 >= lower_bound(&inst));
+        assert_eq!(inst.cost(&solution), inst.guillotine().cost(&guillotine));
+        assert!(solution.bins.len() as u64 >= lower_bound(&inst));
     }
 
     #[test]
@@ -199,9 +199,9 @@ mod tests {
             rules: Rectangle,
         };
         let at = |x, y, turned| Placement { item: 0, x, y, turned };
-        let plan =
-            Plan { bins: vec![Bin { stock: 0, layout: vec![at(0, 0, false), at(30, 0, true), at(10, 30, false), at(0, 10, true)] }] };
-        assert_eq!(check(&inst, &plan), Ok(()));
+        let solution =
+            Solution { bins: vec![Bin { stock: 0, layout: vec![at(0, 0, false), at(30, 0, true), at(10, 30, false), at(0, 10, true)] }] };
+        assert_eq!(check(&inst, &solution), Ok(()));
     }
 
     #[test]

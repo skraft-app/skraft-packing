@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tunes the sheets' or the bars' search settings on the cutting-plan bench (docs/model/packing.md#bench).
+"""Tunes the sheets' or the bars' search settings on the packing bench (docs/model/packing.md#bench).
 
     cargo build --workspace
     scripts/packing-tune.py [--problem sheets|bars] [--configs 24] [--seeds 2] [--workers 4] [--rounds 4,12,36,0] [--test-first 0]
@@ -15,7 +15,7 @@ the whole training half). A configuration is better by, in order: its mean exces
 relative excess; the literature's sets and the real cut lists weigh the same); on the real cut
 lists of sheets, its largest offcuts (larger) then its saw cuts (fewer). One more than twice as slow as the
 defaults on the same instances is out. Each configuration runs with every seed, its results
-pooled: the plans of one seed would tune the settings to its luck.
+pooled: the solutions of one seed would tune the settings to its luck.
 
 The bench's binary is run as built (target/debug/skraft-packing-bench); the rounds' CSVs and the
 summary go to target/packing-tune/<problem>/. A developer tool, its output in English.

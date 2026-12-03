@@ -12,7 +12,7 @@
 //!   the area bound on the mapped sizes.
 //! - **Incompatible pieces**: pieces no two of which fit one sheet together, side by side or
 //!   one above the other, however turned, each take a sheet; such a set gathered greedily, the
-//!   largest first. It proves the plans of a few large pieces the others leave unproven.
+//!   largest first. It proves the solutions of a few large pieces the others leave unproven.
 //!
 //! All in integers: a bound must never be one too high.
 
@@ -35,8 +35,8 @@ impl Kind {
     }
 }
 
-/// The fewest sheets any plan of rectangles takes, guillotine or not: none of the bounds assumes a
-/// cut.
+/// The fewest sheets any solution of rectangles takes, guillotine or not: none of the bounds
+/// assumes a cut.
 pub(crate) fn lower_bound<P: Problem<Stock = SheetStock, Item = RectItem>>(instance: &Instance<P>) -> u64 {
     let k = instance.spacing;
     // The smallest sheet every stock's fits in, within its trims: a bound on it holds for any stock.
@@ -261,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bound_never_exceeds_a_plan() {
+    fn the_bound_never_exceeds_a_solution() {
         let mut rng = crate::rng::Rng(5);
         for _ in 0..300 {
             let (length, width) = (rng.range(10, 120), rng.range(10, 120));
@@ -270,8 +270,8 @@ mod tests {
                 .map(|_| (rng.range(1, length), rng.range(1, width), rng.range(1, 4) as u32, rng.range(0, 1) == 1))
                 .collect();
             let inst = instance(length, width, spacing, &items);
-            let plan = best_greedy(&inst).unwrap();
-            assert!(super::lower_bound(&inst) <= plan.bins.len() as u64, "{inst:?}");
+            let solution = best_greedy(&inst).unwrap();
+            assert!(super::lower_bound(&inst) <= solution.bins.len() as u64, "{inst:?}");
         }
     }
 

@@ -13,7 +13,7 @@
 use super::{Content, Cut, FirstCuts, Guillotine, GuillotineSettings};
 use crate::power::Powers;
 use crate::rng::Rng;
-use crate::{Bin, Instance, Plan};
+use crate::{Bin, Instance, Solution};
 use crate::{Cost, Length, knapsack};
 
 /// Pieces of one size and grain: interchangeable.
@@ -106,15 +106,15 @@ pub(super) struct Pattern {
     pub counts: Vec<u64>,
 }
 
-/// The best plan of at most `svc_passes` passes — the cheapest, then the one keeping most —, or
+/// The best solution of at most `svc_passes` passes — the cheapest, then the one keeping most —, or
 /// `None` if none beats `best`. Stops at `bound` when there is nothing to keep, or once the
 /// knapsacks have visited `svc_budget` nodes.
 pub(super) fn sequential_value_correction(
     instance: &Instance<Guillotine>,
     settings: &GuillotineSettings,
     bound: Cost,
-    best: &Plan<Guillotine>,
-) -> Option<Plan<Guillotine>> {
+    best: &Solution<Guillotine>,
+) -> Option<Solution<Guillotine>> {
     let kinds = kinds(instance);
     let demand: Vec<u64> = kinds.iter().map(|k| k.items.len() as u64).collect();
     let types = instance.stock.len();
@@ -132,7 +132,7 @@ pub(super) fn sequential_value_correction(
     let mut values: Vec<f64> = kinds.iter().map(Kind::area).collect();
     let mut best_cost = instance.cost(best);
     let mut best_kept = instance.kept_value(best);
-    let mut best_plan: Option<Plan<Guillotine>> = None;
+    let mut best_solution: Option<Solution<Guillotine>> = None;
     let mut spent = 0u64;
 
     let mut powers = Powers::new(settings.svc_passes, (settings.power_sweep, settings.power_top, settings.power_jitter));
@@ -190,18 +190,18 @@ pub(super) fn sequential_value_correction(
         if left_demand.iter().any(|&d| d > 0) {
             continue;
         }
-        let plan = materialise(instance, &kinds, &uses);
-        let kept = instance.kept_value(&plan);
+        let solution = materialise(instance, &kinds, &uses);
+        let kept = instance.kept_value(&solution);
         if cost < best_cost || (cost == best_cost && kept > best_kept) {
             (best_cost, best_kept) = (cost, kept);
-            best_plan = Some(plan);
+            best_solution = Some(solution);
             powers.best(power);
             if best_cost <= bound && instance.keep.is_none() {
                 break;
             }
         }
     }
-    best_plan
+    best_solution
 }
 
 /// The most valuable pattern on a sheet of stock `t`, the first stage's cuts either way when
@@ -719,7 +719,7 @@ fn shelve(
 }
 
 /// The sheets of the patterns used, each kind's pieces handed out item by item.
-pub(super) fn materialise(instance: &Instance<Guillotine>, kinds: &[Kind], uses: &[(Pattern, u64)]) -> Plan<Guillotine> {
+pub(super) fn materialise(instance: &Instance<Guillotine>, kinds: &[Kind], uses: &[(Pattern, u64)]) -> Solution<Guillotine> {
     let mut next = vec![0usize; kinds.len()];
     let mut sheets = Vec::new();
     for (pattern, times) in uses {
@@ -733,7 +733,7 @@ pub(super) fn materialise(instance: &Instance<Guillotine>, kinds: &[Kind], uses:
             sheets.push(Bin { stock: pattern.stock, layout: cut });
         }
     }
-    Plan { bins: sheets }
+    Solution { bins: sheets }
 }
 
 /// A layout's cut tree across the rectangle at `origin` of `size`: strips, stacks, pieces, an
@@ -849,8 +849,8 @@ mod tests {
         assert_eq!(pattern.counts, vec![1, 1, 1]);
         assert_eq!(pattern.layout.strips.len(), 1);
         assert_eq!(pattern.layout.strips[0].stacks.len(), 2);
-        let plan = materialise(&instance, &kinds, &[(pattern, 1)]);
-        assert_eq!(check(&instance, &plan), Ok(()));
+        let solution = materialise(&instance, &kinds, &[(pattern, 1)]);
+        assert_eq!(check(&instance, &solution), Ok(()));
     }
 
     #[test]
@@ -874,14 +874,14 @@ mod tests {
         let mut pattern = pattern(&instance, 0, &kinds, &values, &[1, 1, 2], &mut spent).expect("a pattern");
         refill(&instance, &kinds, &values, &mut pattern, &[1, 1, 2], &mut spent);
         assert_eq!(pattern.counts, vec![1, 1, 2]);
-        let plan = materialise(&instance, &kinds, &[(pattern, 1)]);
-        assert_eq!(check(&instance, &plan), Ok(()));
+        let solution = materialise(&instance, &kinds, &[(pattern, 1)]);
+        assert_eq!(check(&instance, &solution), Ok(()));
     }
 
     #[test]
     fn shelves_pile_pieces_alike_to_share_cuts() {
         // Ten 477 × 378 pieces on a 2520 × 1850 sheet, trimmed by 15, a spacing of 5: one strip
-        // two pieces deep, five stacks of two — OpenCutList's plan, 11 cuts (two strips of five
+        // two pieces deep, five stacks of two — OpenCutList's solution, 11 cuts (two strips of five
         // side by side would take 12).
         let instance = Instance {
             stock: vec![SheetStock::format(2520, 1850)],
@@ -892,7 +892,7 @@ mod tests {
             items: vec![RectItem { length: 477, width: 378, copies: 10, rotate: true }],
         };
         let cut = shelves(&instance, 0, &[0; 10]).expect("they fit");
-        assert_eq!(check(&instance, &Plan { bins: vec![Bin { stock: 0, layout: cut.clone() }] }), Ok(()));
+        assert_eq!(check(&instance, &Solution { bins: vec![Bin { stock: 0, layout: cut.clone() }] }), Ok(()));
         let cuts = cut.cuts();
         let by_stage = |n: u32| cuts.iter().filter(|c| c.stage == n).count();
         assert_eq!((by_stage(1), by_stage(2), by_stage(3)), (1, 5, 5));

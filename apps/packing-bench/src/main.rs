@@ -1,5 +1,5 @@
-//! Runs the cutting-plan solvers on the literature's instances and tells, set by set, how far
-//! their plans are from the best known ones (docs/model/packing.md#bench):
+//! Runs the cutting and packing solvers on the literature's instances and tells, set by set, how
+//! far their solutions are from the best known ones (docs/model/packing.md#bench):
 //!
 //! ```sh
 //! scripts/packing-data.sh                          # once: the instances, in target/packing-data
@@ -17,7 +17,7 @@
 //! or the odd ones — of the real cut lists, half the projects (`scripts/packing-tune.py` tunes
 //! the settings on the former, tests them on the latter).
 //!
-//! Each plan is checked; one not valid fails the run. The reference of an instance is its best
+//! Each solution is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
 //! upper estimate of the true one. A developer tool (its output in English).
 
@@ -51,7 +51,7 @@ enum Kind {
         problem: &'static str,
     },
     /// Guillotine sheets, the parts turned or not, in so many stages (`None`: no limit) the
-    /// first one way; `costed`: from every bin type the instance lists, at its cost, the plan's
+    /// first one way; `costed`: from every bin type the instance lists, at its cost, the solution's
     /// cost measured rather than its sheets.
     Sheet {
         rotate: bool,
@@ -122,7 +122,7 @@ const SETS: &[Set] = &[
     },
     // Many copies per kind, three stages, the first stage's cuts either way (A) or across the
     // length (V); the best known values are for homogeneous stacks (PackingSolver's 3HAO and
-    // 3HVO), so a plan may beat them.
+    // 3HVO), so a solution may beat them.
     Set {
         name: "sheet-3h-cintra",
         kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::Any, costed: false },
@@ -390,7 +390,7 @@ fn print_summary(name: &str, runs: &[Run]) {
     let (one, more) = (count(&|g| g == 1), count(&|g| g >= 2));
     let extra: u64 = runs.iter().map(gap).sum();
     let total: u64 = runs.iter().map(Run::reference).sum();
-    // How many references the bound reaches: those plans are proven optimal.
+    // How many references the bound reaches: those solutions are proven optimal.
     let proven = runs.iter().filter(|r| r.bound >= r.reference()).count();
     let mean = runs.iter().map(|r| r.millis).sum::<f64>() / n.max(1) as f64;
     let max = runs.iter().map(|r| r.millis).fold(0.0, f64::max);
@@ -453,10 +453,17 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     rules: Linear,
                 };
                 let start = Instant::now();
-                let plan = skraft_packing::solve_with(&inst, &options.linear).map_err(|e| format!("{instance}: {e:?}"))?;
+                let solution = skraft_packing::solve_with(&inst, &options.linear).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
-                skraft_packing::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
-                Run { instance, best_known, bound: skraft_packing::lower_bound(&inst), ours: plan.bins.len() as u64, millis, costed: false }
+                skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
+                Run {
+                    instance,
+                    best_known,
+                    bound: skraft_packing::lower_bound(&inst),
+                    ours: solution.bins.len() as u64,
+                    millis,
+                    costed: false,
+                }
             }
             Kind::Ocl { .. } => unreachable!("run by ocl::run"),
             Kind::Rectangle { rotate } => {
@@ -479,11 +486,18 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     rules: Rectangle,
                 };
                 let start = Instant::now();
-                let plan = skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.sheet })
+                let solution = skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.sheet })
                     .map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
-                skraft_packing::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
-                Run { instance, best_known, bound: skraft_packing::lower_bound(&inst), ours: plan.bins.len() as u64, millis, costed: false }
+                skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
+                Run {
+                    instance,
+                    best_known,
+                    bound: skraft_packing::lower_bound(&inst),
+                    ours: solution.bins.len() as u64,
+                    millis,
+                    costed: false,
+                }
             }
             Kind::Sheet { rotate, stages, first, costed } => {
                 let stock = if costed {
@@ -518,25 +532,32 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                         .collect::<Result<_, String>>()?,
                 };
                 let start = Instant::now();
-                let plan = skraft_packing::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
+                let solution = skraft_packing::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
-                skraft_packing::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
+                skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
                 if costed {
                     Run {
                         instance,
                         best_known,
                         bound: skraft_packing::cost_bound(&inst) as u64,
-                        ours: inst.cost(&plan) as u64,
+                        ours: inst.cost(&solution) as u64,
                         millis,
                         costed,
                     }
                 } else {
-                    Run { instance, best_known, bound: skraft_packing::lower_bound(&inst), ours: plan.bins.len() as u64, millis, costed }
+                    Run {
+                        instance,
+                        best_known,
+                        bound: skraft_packing::lower_bound(&inst),
+                        ours: solution.bins.len() as u64,
+                        millis,
+                        costed,
+                    }
                 }
             }
         };
         if run.ours < run.bound || run.best_known.is_some_and(|best| run.bound > best) {
-            return Err(format!("{}: a plan or a best known value below the bound", run.instance));
+            return Err(format!("{}: a solution or a best known value below the bound", run.instance));
         }
         runs.push(run);
     }
