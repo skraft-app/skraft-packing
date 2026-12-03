@@ -406,7 +406,7 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   (or `test`) every other one, the even (or odd) ones; of the real cut lists, half the
   projects. `--passes`, `--pattern-nodes`, `--budget`
   and `--local-budget` set the bars' searches, `--linear name=value` any of their settings
-  (`LinearSettings`); `--sheet name=value` any of the sheets' settings
+  (`LinearSettings`); `--guillotine name=value` any of the guillotine's settings
   (`GuillotineSettings`: the budgets and stalls, and how the searches search — the ruin and
   recreate's blink, share, most and shake, the value correction's power sweep, the last sheets'
   groups, the polish's tolerance).

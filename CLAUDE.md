@@ -16,7 +16,7 @@ Rust, no dependency, native and WebAssembly. How it works:
   Claude Bridge extension) into `target/packing-data/ocl` — they are the user's: never commit
   them, nor any model, material, part or client name.
 - `target/debug/skraft-packing-bench [set…]`: the bench (`--first`, `--split train|test`,
-  `--sheet name=value`, …: the head of `apps/packing-bench/src/main.rs`).
+  `--guillotine name=value`, …: the head of `apps/packing-bench/src/main.rs`).
 - `scripts/packing-tune.py`: races the sheets' settings on the training half.
 
 ## Skraft depends on it

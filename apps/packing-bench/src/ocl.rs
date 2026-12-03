@@ -289,7 +289,7 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
     };
     let costs: Vec<Cost> = inst.stock.iter().map(|s| s.cost()).collect();
     let start = Instant::now();
-    let solution = skraft_packing::solve_with(&inst, &options.sheet).map_err(|e| format!("{name}: {e:?}"))?;
+    let solution = skraft_packing::solve_with(&inst, &options.guillotine).map_err(|e| format!("{name}: {e:?}"))?;
     let millis = start.elapsed().as_secs_f64() * 1e3;
     skraft_packing::check(&inst, &solution).map_err(|e| format!("{name}: solution not valid, {e:?}"))?;
     let compared = theirs(json).map(|t| (ours(&inst, &solution, units.0 / 25.4), t));
@@ -346,7 +346,7 @@ fn run_rectangle(name: &str, json: &Value, options: &Options) -> Result<Run, Str
     let costs: Vec<Cost> = inst.stock.iter().map(|s| s.cost()).collect();
     let start = Instant::now();
     let solution =
-        skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.sheet }).map_err(|e| format!("{name}: {e:?}"))?;
+        skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.guillotine }).map_err(|e| format!("{name}: {e:?}"))?;
     let millis = start.elapsed().as_secs_f64() * 1e3;
     skraft_packing::check(&inst, &solution).map_err(|e| format!("{name}: solution not valid, {e:?}"))?;
     Ok(Run {

@@ -83,7 +83,7 @@ class Problem:
 
 PROBLEMS = {
     "sheets": Problem(
-        "--sheet",
+        "--guillotine",
         [
             "sheet-uo", "sheet-ur", "sheet-3nho", "sheet-3nhr",
             "sheet-3h-cintra", "sheet-3h-imahori", "sheet-3h-alvarez", "sheet-3h-others",

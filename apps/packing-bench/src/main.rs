@@ -10,12 +10,12 @@
 //! Options: `--data <dir>` (default `target/packing-data`), `--out <file.csv>` (default
 //! `target/packing-bench/results.csv`, one row per instance), `--first <n>` (the first `n`
 //! instances of each set); the bars' searches: `--passes`, `--pattern-nodes`, `--budget`,
-//! `--local-budget`, or any of `LinearSettings`' fields by `--linear name=value`; the sheets'
-//! search: `--sheet-budget`, `--sheet-stall`, `--sheet-stall-at-bound`, `--sheet-svc-passes`,
-//! `--sheet-svc-budget`, `--sheet-last-budget`, or any of `GuillotineSettings`' fields by
-//! `--sheet name=value`; `--split train|test` runs every other instance of each set, the even
-//! or the odd ones — of the real cut lists, half the projects (`scripts/packing-tune.py` tunes
-//! the settings on the former, tests them on the latter).
+//! `--local-budget`, or any of `LinearSettings`' fields by `--linear name=value`; the guillotine's
+//! search: `--guillotine-budget`, `--guillotine-stall`, `--guillotine-stall-at-bound`,
+//! `--guillotine-svc-passes`, `--guillotine-svc-budget`, `--guillotine-last-budget`, or any of
+//! `GuillotineSettings`' fields by `--guillotine name=value`; `--split train|test` runs every other
+//! instance of each set, the even or the odd ones — of the real cut lists, half the projects
+//! (`scripts/packing-tune.py` tunes the settings on the former, tests them on the latter).
 //!
 //! Each solution is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
@@ -180,7 +180,7 @@ struct Options {
     /// `None`: all.
     split: Option<usize>,
     linear: LinearSettings,
-    sheet: GuillotineSettings,
+    guillotine: GuillotineSettings,
     /// Where the real cut lists' workshop figures go, next to `--out`.
     workshop: PathBuf,
 }
@@ -217,8 +217,8 @@ fn set_linear(settings: &mut LinearSettings, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Sets a sheet setting by its field's name, as `--sheet name=value` gives it.
-fn set_sheet(settings: &mut GuillotineSettings, text: &str) -> Result<(), String> {
+/// Sets a guillotine setting by its field's name, as `--guillotine name=value` gives it.
+fn set_guillotine(settings: &mut GuillotineSettings, text: &str) -> Result<(), String> {
     let (name, value) = assignment(text)?;
     let s = settings;
     match name {
@@ -242,7 +242,7 @@ fn set_sheet(settings: &mut GuillotineSettings, text: &str) -> Result<(), String
         "last_draws" => s.last_draws = num(value)?,
         "last_draw_budget" => s.last_draw_budget = num(value)?,
         "polish_tolerance" => s.polish_tolerance = num(value)?,
-        _ => return Err(format!("{name}: no such sheet setting")),
+        _ => return Err(format!("{name}: no such guillotine setting")),
     }
     Ok(())
 }
@@ -278,7 +278,7 @@ fn main() -> ExitCode {
         first: usize::MAX,
         split: None,
         linear: LinearSettings::default(),
-        sheet: GuillotineSettings::default(),
+        guillotine: GuillotineSettings::default(),
         workshop: PathBuf::new(),
     };
     let mut args = std::env::args().skip(1);
@@ -303,8 +303,8 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             }
-            "--sheet" => {
-                if let Err(error) = set_sheet(&mut options.sheet, &args.next().unwrap_or_default()) {
+            "--guillotine" => {
+                if let Err(error) = set_guillotine(&mut options.guillotine, &args.next().unwrap_or_default()) {
                     eprintln!("{error}");
                     return ExitCode::FAILURE;
                 }
@@ -313,16 +313,16 @@ fn main() -> ExitCode {
             "--pattern-nodes" => options.linear.pattern_nodes = number(args.next()),
             "--budget" => options.linear.budget = number(args.next()),
             "--local-budget" => options.linear.local_budget = number(args.next()),
-            "--sheet-budget" => options.sheet.budget = number(args.next()),
-            "--sheet-stall" => options.sheet.stall = number(args.next()),
-            "--sheet-stall-at-bound" => options.sheet.stall_at_bound = number(args.next()),
-            "--sheet-svc-passes" => options.sheet.svc_passes = number(args.next()),
-            "--sheet-svc-budget" => options.sheet.svc_budget = number(args.next()),
-            "--sheet-last-budget" => options.sheet.last_budget = number(args.next()),
+            "--guillotine-budget" => options.guillotine.budget = number(args.next()),
+            "--guillotine-stall" => options.guillotine.stall = number(args.next()),
+            "--guillotine-stall-at-bound" => options.guillotine.stall_at_bound = number(args.next()),
+            "--guillotine-svc-passes" => options.guillotine.svc_passes = number(args.next()),
+            "--guillotine-svc-budget" => options.guillotine.svc_budget = number(args.next()),
+            "--guillotine-last-budget" => options.guillotine.last_budget = number(args.next()),
             "-h" | "--help" => {
                 eprintln!(
-                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] [--split train|test] [--linear name=value]… [--sheet name=value]… \
-                     [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--sheet-budget <n>] [--sheet-stall <n>] [--sheet-stall-at-bound <n>] [--sheet-svc-passes <n>] [--sheet-svc-budget <n>] [--sheet-last-budget <n>] [set…]"
+                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] [--split train|test] [--linear name=value]… [--guillotine name=value]… \
+                     [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--guillotine-budget <n>] [--guillotine-stall <n>] [--guillotine-stall-at-bound <n>] [--guillotine-svc-passes <n>] [--guillotine-svc-budget <n>] [--guillotine-last-budget <n>] [set…]"
                 );
                 eprintln!("sets: {}", SETS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
                 return ExitCode::SUCCESS;
@@ -486,7 +486,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     rules: Rectangle,
                 };
                 let start = Instant::now();
-                let solution = skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.sheet })
+                let solution = skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.guillotine })
                     .map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
                 skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
@@ -532,7 +532,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                         .collect::<Result<_, String>>()?,
                 };
                 let start = Instant::now();
-                let solution = skraft_packing::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
+                let solution = skraft_packing::solve_with(&inst, &options.guillotine).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
                 skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
                 if costed {
