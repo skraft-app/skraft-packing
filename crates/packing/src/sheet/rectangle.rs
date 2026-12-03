@@ -53,6 +53,14 @@ impl Problem for Rectangle {
     fn filled(instance: &Instance<Rectangle>, layout: &Vec<Placement>) -> i64 {
         super::area(&instance.items, layout)
     }
+
+    fn pieces(layout: &Vec<Placement>) -> Vec<usize> {
+        layout.iter().map(|p| p.item).collect()
+    }
+
+    fn holds(instance: &Instance<Rectangle>, t: usize, i: usize) -> bool {
+        super::holds(&instance.stock[t], instance.margin, &instance.items[i])
+    }
 }
 
 /// How long the search goes on: the guillotine solver's, whose solutions are this problem's for now
@@ -106,9 +114,9 @@ fn cost_bound(instance: &Instance<Rectangle>) -> Cost {
     guillotine::cost_bound(&instance.guillotine())
 }
 
-/// Checks `solution` lays exactly the instance's pieces on its sheets: each sheet from a stock with
-/// a copy left, each piece within the margin, turned only if its item may be, and two pieces of
-/// a sheet at least the spacing apart along `x` or along `y`.
+/// Checks `solution` lays the instance's pieces on its sheets, as many as `crate::check_counts`
+/// asks: each sheet from a stock with a copy left, each piece within the margin, turned only if its
+/// item may be, and two pieces of a sheet at least the spacing apart along `x` or along `y`.
 fn check(instance: &Instance<Rectangle>, solution: &Solution<Rectangle>) -> Result<(), PackingError> {
     instance.validate()?;
     let mut placed = vec![0u64; instance.items.len()];
@@ -138,17 +146,7 @@ fn check(instance: &Instance<Rectangle>, solution: &Solution<Rectangle>) -> Resu
             }
         }
     }
-    for (t, stock) in instance.stock.iter().enumerate() {
-        if stock.copies.is_some_and(|n| used[t] > u64::from(n)) {
-            return Err(PackingError::StockExceeded(t));
-        }
-    }
-    for (i, item) in instance.items.iter().enumerate() {
-        if placed[i] != u64::from(item.copies) {
-            return Err(PackingError::WrongCount { item: i, placed: placed[i], copies: u64::from(item.copies) });
-        }
-    }
-    Ok(())
+    crate::check_counts(instance, &placed, &used)
 }
 
 #[cfg(test)]

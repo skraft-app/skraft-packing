@@ -2,6 +2,8 @@
 //! cuts (`sheet::guillotine`) or laid freely (`sheet::rectangle`). Every problem has the same
 //! instance and solution (`Instance`, `Solution`), generic over the problem (`Problem`), and the
 //! same functions: a solver, a checker, a lower bound on the number of bars or sheets, a cost bound.
+//! When the stock runs short, or a piece fits on none of it, the solution places what it can and
+//! `unplaced` tells what is left (decision 0006).
 //! No document, no GPU, no clock: the same code runs natively and in a web worker
 //! (docs/model/packing.md).
 //!
@@ -26,14 +28,14 @@ pub type Cost = i64;
 /// itself is its own rules (`Instance::rules`).
 pub trait Problem: Sized + Debug + Clone + PartialEq + Eq {
     type Stock: Stock;
-    type Item: Debug + Clone + Copy + PartialEq + Eq;
+    type Item: Item;
     /// The smallest offcut worth keeping.
     type Keep: Debug + Clone + Copy + PartialEq + Eq;
     /// What a bin of a solution holds: its pieces, its cut tree.
     type Layout: Debug + Clone + PartialEq + Eq;
     type Settings: Debug + Clone + Default;
 
-    /// Checks the instance can be solved: a stock, positive sizes, every item in some bin.
+    /// Checks the instance can be solved: a stock, positive sizes.
     fn validate(instance: &Instance<Self>) -> Result<(), PackingError>;
     fn solve_with(instance: &Instance<Self>, settings: &Self::Settings) -> Result<Solution<Self>, PackingError>;
     fn check(instance: &Instance<Self>, solution: &Solution<Self>) -> Result<(), PackingError>;
@@ -41,14 +43,29 @@ pub trait Problem: Sized + Debug + Clone + PartialEq + Eq {
     fn cost_bound(instance: &Instance<Self>) -> Cost;
     /// How much of its bar or sheet a layout's pieces take: their lengths or their areas.
     fn filled(instance: &Instance<Self>, layout: &Self::Layout) -> i64;
+    /// The item of each of a layout's pieces.
+    fn pieces(layout: &Self::Layout) -> Vec<usize>;
+    /// Whether a bar or sheet of stock `t` holds a piece of item `i`, within its margins, in some
+    /// orientation allowed.
+    fn holds(instance: &Instance<Self>, t: usize, i: usize) -> bool;
 }
 
 /// A bar or a sheet on the shelves.
 pub trait Stock: Debug + Clone + Copy + PartialEq + Eq {
     /// What one costs.
     fn cost(&self) -> Cost;
+    /// How many there are; `None`: as many as needed.
+    fn copies(&self) -> Option<u32>;
     /// Whether it is an offcut kept from an earlier solution rather than a format bought.
     fn is_offcut(&self) -> bool;
+}
+
+/// A length or a rectangle wanted, so many times.
+pub trait Item: Debug + Clone + Copy + PartialEq + Eq {
+    /// How many pieces of it are wanted.
+    fn copies(&self) -> u32;
+    /// The same, wanted `copies` times.
+    fn with_copies(self, copies: u32) -> Self;
 }
 
 /// Pieces to cut or lay, taken from the stock.
@@ -78,7 +95,7 @@ pub struct Instance<P: Problem> {
 }
 
 impl<P: Problem> Instance<P> {
-    /// Checks the instance can be solved: a stock, positive sizes, every item in some bin.
+    /// Checks the instance can be solved: a stock, positive sizes.
     pub fn validate(&self) -> Result<(), PackingError> {
         P::validate(self)
     }
@@ -86,6 +103,55 @@ impl<P: Problem> Instance<P> {
     /// What a solution costs: its bins' stocks.
     pub fn cost(&self, solution: &Solution<P>) -> Cost {
         solution.bins.iter().map(|bin| self.stock[bin.stock].cost()).sum()
+    }
+}
+
+impl<P: Problem> Instance<P> {
+    /// How many pieces of each item `solution` places.
+    pub(crate) fn placed(&self, solution: &Solution<P>) -> Vec<u64> {
+        let mut placed = vec![0u64; self.items.len()];
+        for bin in &solution.bins {
+            for i in P::pieces(&bin.layout) {
+                placed[i] += 1;
+            }
+        }
+        placed
+    }
+
+    /// Whether `solution` places every piece.
+    pub(crate) fn complete(&self, solution: &Solution<P>) -> bool {
+        self.placed(solution).iter().zip(&self.items).all(|(&n, item)| n >= u64::from(item.copies()))
+    }
+
+    /// The same instance, each item wanted as many times as `solution` places it: the searches
+    /// improve a solution leaving pieces out as one placing all of this instance's
+    /// (docs/model/packing.md#the-crate).
+    pub(crate) fn reduced_to(&self, solution: &Solution<P>) -> Instance<P> {
+        let placed = self.placed(solution);
+        let items = self.items.iter().zip(placed).map(|(&item, n)| item.with_copies(n.min(u64::from(item.copies())) as u32)).collect();
+        Instance {
+            stock: self.stock.clone(),
+            spacing: self.spacing,
+            margin: self.margin,
+            keep: self.keep,
+            items,
+            rules: self.rules.clone(),
+        }
+    }
+
+    /// How many pieces of each item `solution` leaves out.
+    pub(crate) fn left_out(&self, solution: &Solution<P>) -> Vec<u64> {
+        self.placed(solution).iter().zip(&self.items).map(|(&n, item)| u64::from(item.copies()).saturating_sub(n)).collect()
+    }
+
+    /// Whether every stock that holds a piece of item `i` is used up by `used` (bins per stock):
+    /// only then may a solution leave one of its pieces out.
+    fn used_up_for(&self, i: usize, used: &[u64]) -> bool {
+        (0..self.stock.len()).filter(|&t| P::holds(self, t, i)).all(|t| self.stock_copies(t).is_some_and(|n| used[t] >= n))
+    }
+
+    fn stock_copies(&self, t: usize) -> Option<u64> {
+        self.stock[t].copies().map(u64::from)
     }
 }
 
@@ -139,11 +205,62 @@ fn order_bins<P: Problem>(instance: &Instance<P>, solution: &mut Solution<P>) {
         .sort_by_cached_key(|bin| (!instance.stock[bin.stock].is_offcut(), bin.stock, std::cmp::Reverse(P::filled(instance, &bin.layout))));
 }
 
-/// Checks `solution` is one of `instance`'s: every piece placed as many times as its copies, within
-/// the margins, the spacing kept, the problem's rules followed, no more copies of a stock used
-/// than there are.
+/// Checks `solution` is one of `instance`'s: every piece placed as many times as its copies, or
+/// fewer only when every stock that holds it is used up, within the margins, the spacing kept, the
+/// problem's rules followed, no more copies of a stock used than there are.
 pub fn check<P: Problem>(instance: &Instance<P>, solution: &Solution<P>) -> Result<(), PackingError> {
     P::check(instance, solution)
+}
+
+/// The end of every problem's `check`, from how many pieces of each item the solution places and
+/// how many bins of each stock it uses: no stock used past its copies, no item placed more often
+/// than wanted, nor less while a stock that holds it has a copy left.
+pub(crate) fn check_counts<P: Problem>(instance: &Instance<P>, placed: &[u64], used: &[u64]) -> Result<(), PackingError> {
+    if let Some(t) = (0..instance.stock.len()).find(|&t| instance.stock_copies(t).is_some_and(|n| used[t] > n)) {
+        return Err(PackingError::StockExceeded(t));
+    }
+    for (i, item) in instance.items.iter().enumerate() {
+        let copies = u64::from(item.copies());
+        if placed[i] > copies || (placed[i] < copies && !instance.used_up_for(i, used)) {
+            return Err(PackingError::WrongCount { item: i, placed: placed[i], copies });
+        }
+    }
+    Ok(())
+}
+
+/// Pieces of an item a solution leaves out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Unplaced {
+    pub item: usize,
+    /// How many of its pieces.
+    pub copies: u32,
+    pub reason: Reason,
+}
+
+/// Why pieces are left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Reason {
+    /// No stock holds the item, in any orientation allowed.
+    TooLarge,
+    /// The stocks that hold it are used up.
+    OutOfStock,
+}
+
+/// The pieces `solution` leaves out, item by item in the instance's order: the copies wanted
+/// less those placed (decision 0006).
+pub fn unplaced<P: Problem>(instance: &Instance<P>, solution: &Solution<P>) -> Vec<Unplaced> {
+    instance
+        .left_out(solution)
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, n)| n > 0)
+        .map(|(item, n)| {
+            let held = (0..instance.stock.len()).any(|t| P::holds(instance, t, item));
+            Unplaced { item, copies: n as u32, reason: if held { Reason::OutOfStock } else { Reason::TooLarge } }
+        })
+        .collect()
 }
 
 /// The fewest bins of one format any solution takes.
@@ -156,16 +273,16 @@ pub fn cost_bound<P: Problem>(instance: &Instance<P>) -> Cost {
     P::cost_bound(instance)
 }
 
-/// Why an instance has no solution, or why a solution is not one of its instance.
+/// Why an instance cannot be solved, or why a solution is not one of its instance. A stock too
+/// short or too small is not one: the solution leaves pieces out (`unplaced`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackingError {
     /// The stock has no room (a length or a side not positive), or the spacing is negative.
     InvalidStock,
     /// The item's size is not positive.
     InvalidItem(usize),
-    /// The item fits on no bar or sheet, in any orientation allowed.
-    ItemTooLarge(usize),
-    /// The solution places the item a number of times other than its copies.
+    /// The solution places the item more times than its copies, or fewer while a stock that holds
+    /// it has a copy left.
     WrongCount { item: usize, placed: u64, copies: u64 },
     /// A piece out of its bar or sheet, or turned when the item may not be.
     OutOfStock { bin: usize, item: usize },
@@ -178,8 +295,6 @@ pub enum PackingError {
     /// A sheet's first cuts run against `first_cuts`, the first stage left without a cut
     /// although no piece spans the sheet (`skip_first_stage` off).
     WrongFirstCuts { bin: usize },
-    /// The stock runs out before every piece is placed.
-    NotEnoughStock,
     /// A solution uses more copies of the stock than there are.
     StockExceeded(usize),
     /// A solution names a stock the instance does not have.

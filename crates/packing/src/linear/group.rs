@@ -49,6 +49,20 @@ pub(super) fn groups(instance: &Instance<Linear>) -> Vec<Group> {
     groups
 }
 
+/// The bars of `solution`, each piece its group among `groups` (which hold every item it places).
+pub(super) fn to_bars(groups: &[Group], solution: &Solution<Linear>) -> Bars {
+    let mut group = Vec::new();
+    for (g, gr) in groups.iter().enumerate() {
+        for &i in &gr.items {
+            if group.len() <= i {
+                group.resize(i + 1, usize::MAX);
+            }
+            group[i] = g;
+        }
+    }
+    solution.bins.iter().map(|bin| Bar { stock: bin.stock, groups: bin.layout.iter().map(|piece| group[piece.item]).collect() }).collect()
+}
+
 /// The solution of bars by group, each group's pieces handed out item by item, longest first on
 /// each bar, the first after the margin.
 pub(super) fn to_solution(instance: &Instance<Linear>, groups: &[Group], bars: &Bars) -> Solution<Linear> {

@@ -9,7 +9,7 @@ mod bound;
 pub mod guillotine;
 pub mod rectangle;
 
-use crate::{Cost, Length, Stock};
+use crate::{Cost, Item, Length, Stock};
 
 /// A sheet on the shelves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +44,10 @@ impl Stock for SheetStock {
         SheetStock::cost(self)
     }
 
+    fn copies(&self) -> Option<u32> {
+        self.copies
+    }
+
     fn is_offcut(&self) -> bool {
         self.offcut
     }
@@ -58,6 +62,25 @@ pub struct RectItem {
     pub copies: u32,
     /// Whether it may be turned, its length along the sheet's width.
     pub rotate: bool,
+}
+
+impl Item for RectItem {
+    fn copies(&self) -> u32 {
+        self.copies
+    }
+
+    fn with_copies(self, copies: u32) -> Self {
+        RectItem { copies, ..self }
+    }
+}
+
+/// Whether a sheet `stock`, within its margin, holds the item in some orientation allowed.
+pub(crate) fn holds(stock: &SheetStock, margin: Length, item: &RectItem) -> bool {
+    let (l, w) = (stock.length - 2 * margin, stock.width - 2 * margin);
+    item.orientations().any(|turned| {
+        let (il, iw) = item.size(turned);
+        il <= l && iw <= w
+    })
 }
 
 /// The area the placed pieces take.

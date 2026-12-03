@@ -11,7 +11,7 @@ mod stock;
 mod svc;
 mod triplets;
 
-use crate::{Cost, Instance, Length, PackingError, Problem, Solution, Stock};
+use crate::{Cost, Instance, Item, Length, PackingError, Problem, Solution, Stock};
 use group::Bars;
 use stock::Stocks;
 
@@ -51,6 +51,14 @@ impl Problem for Linear {
     fn filled(instance: &Instance<Linear>, layout: &Vec<Piece>) -> i64 {
         layout.iter().map(|piece| instance.items[piece.item].length).sum()
     }
+
+    fn pieces(layout: &Vec<Piece>) -> Vec<usize> {
+        layout.iter().map(|piece| piece.item).collect()
+    }
+
+    fn holds(instance: &Instance<Linear>, t: usize, i: usize) -> bool {
+        instance.items[i].length <= instance.usable(t)
+    }
 }
 
 /// A bar on the shelves.
@@ -83,6 +91,10 @@ impl Stock for LinearStock {
         LinearStock::cost(self)
     }
 
+    fn copies(&self) -> Option<u32> {
+        self.copies
+    }
+
     fn is_offcut(&self) -> bool {
         self.offcut
     }
@@ -94,6 +106,16 @@ impl Stock for LinearStock {
 pub struct LinearItem {
     pub length: Length,
     pub copies: u32,
+}
+
+impl Item for LinearItem {
+    fn copies(&self) -> u32 {
+        self.copies
+    }
+
+    fn with_copies(self, copies: u32) -> Self {
+        LinearItem { copies, ..self }
+    }
 }
 
 /// What is left of a bar past its last piece, long enough to keep.
@@ -129,7 +151,7 @@ pub struct Piece {
     pub offset: Length,
 }
 
-/// Checks the instance can be solved: a stock, positive sizes, every item on some bar.
+/// Checks the instance can be solved: a stock, positive sizes.
 fn validate(instance: &Instance<Linear>) -> Result<(), PackingError> {
     if instance.stock.is_empty() || instance.spacing < 0 || instance.margin < 0 {
         return Err(PackingError::InvalidStock);
@@ -137,14 +159,8 @@ fn validate(instance: &Instance<Linear>) -> Result<(), PackingError> {
     if instance.stock.iter().any(|s| s.length - 2 * instance.margin <= 0 || s.cost.is_some_and(|c| c < 0)) {
         return Err(PackingError::InvalidStock);
     }
-    let longest = (0..instance.stock.len()).map(|t| instance.usable(t)).max().unwrap_or(0);
-    for (i, item) in instance.items.iter().enumerate() {
-        if item.length <= 0 {
-            return Err(PackingError::InvalidItem(i));
-        }
-        if item.length > longest {
-            return Err(PackingError::ItemTooLarge(i));
-        }
+    if let Some(i) = instance.items.iter().position(|item| item.length <= 0) {
+        return Err(PackingError::InvalidItem(i));
     }
     Ok(())
 }
@@ -224,23 +240,26 @@ pub enum Fit {
 }
 
 /// Places the pieces longest first, each on a bar chosen by `fit`, a new bar when none has room
-/// — cut from the cheapest stock per length that holds it —; then each bar moved to the cheapest
-/// stock that still holds its pieces.
+/// — cut from the cheapest stock per length that holds it, the piece left out when none has a
+/// copy left —; then each bar moved to the cheapest stock that still holds its pieces.
 pub fn fit_decreasing(instance: &Instance<Linear>, fit: Fit) -> Result<Solution<Linear>, PackingError> {
     instance.validate()?;
     let groups = group::groups(instance);
     let stocks = Stocks::new(instance);
-    let bars = fit_groups(&groups, &stocks, fit)?;
+    let demand: Vec<u64> = groups.iter().map(|g| g.demand).collect();
+    let mut bars = fit_groups(&groups, &stocks, fit, &demand, Vec::new());
+    stocks.downsize(&mut bars, &groups.iter().map(|g| g.length).collect::<Vec<_>>());
     Ok(group::to_solution(instance, &groups, &bars))
 }
 
-fn fit_groups(groups: &[group::Group], stocks: &Stocks, fit: Fit) -> Result<Bars, PackingError> {
+/// `demand` more pieces of each group laid on `bars` by `fit`, new bars opened from the stock they
+/// leave, a piece left out when no stock left holds it.
+fn fit_groups(groups: &[group::Group], stocks: &Stocks, fit: Fit, demand: &[u64], mut bars: Bars) -> Bars {
     let lengths: Vec<Length> = groups.iter().map(|g| g.length).collect();
-    let mut left = stocks.copies.clone();
-    let mut bars: Bars = Vec::new();
-    let mut fills: Vec<Length> = Vec::new();
+    let mut left = stocks.left(&bars);
+    let mut fills: Vec<Length> = bars.iter().map(|bar| bar.fill(&lengths)).collect();
     for (g, group) in groups.iter().enumerate() {
-        for _ in 0..group.demand {
+        for _ in 0..demand[g] {
             let fits = |b: usize| fills[b] + group.length <= stocks.capacity[bars[b].stock];
             let chosen = match fit {
                 Fit::First => (0..bars.len()).find(|&b| fits(b)),
@@ -249,7 +268,7 @@ fn fit_groups(groups: &[group::Group], stocks: &Stocks, fit: Fit) -> Result<Bars
             let b = match chosen {
                 Some(b) => b,
                 None => {
-                    let t = stocks.open(group.length, &left).ok_or(PackingError::NotEnoughStock)?;
+                    let Some(t) = stocks.open(group.length, &left) else { continue };
                     if let Some(n) = &mut left[t] {
                         *n -= 1;
                     }
@@ -262,8 +281,7 @@ fn fit_groups(groups: &[group::Group], stocks: &Stocks, fit: Fit) -> Result<Bars
             fills[b] += group.length;
         }
     }
-    stocks.downsize(&mut bars, &lengths);
-    Ok(bars)
+    bars
 }
 
 /// How long the bars' searches go on. Their work is counted, not timed: no clock, and a run
@@ -323,36 +341,77 @@ pub(crate) fn solve(instance: &Instance<Linear>) -> Result<Solution<Linear>, Pac
 }
 
 /// The cheapest solution of the solvers: first fit and best fit decreasing, then, while above the
-/// cost bound, the sequential value correction and exchanges emptying bars.
+/// cost bound, the sequential value correction and exchanges emptying bars. When the fits leave
+/// pieces out, the searches improve their solution of the pieces they place, then those left out
+/// are laid on the stock left (decision 0006).
 pub(crate) fn solve_with(instance: &Instance<Linear>, settings: &LinearSettings) -> Result<Solution<Linear>, PackingError> {
     instance.validate()?;
     let groups = group::groups(instance);
     let stocks = Stocks::new(instance);
     let lengths: Vec<Length> = groups.iter().map(|g| g.length).collect();
-    let first = fit_groups(&groups, &stocks, Fit::First)?;
-    let best = fit_groups(&groups, &stocks, Fit::Best)?;
-    let mut bars = if stocks.better(&best, &first, &lengths) { best } else { first };
+    let demand: Vec<u64> = groups.iter().map(|g| g.demand).collect();
+    let fit = |fit: Fit| {
+        let mut bars = fit_groups(&groups, &stocks, fit, &demand, Vec::new());
+        stocks.downsize(&mut bars, &lengths);
+        bars
+    };
+    let (first, best) = (fit(Fit::First), fit(Fit::Best));
+    // The one placing the most length (with the spacing), then the better (decision 0006).
+    let placed = |bars: &Bars| bars.iter().map(|bar| bar.fill(&lengths)).sum::<Length>();
+    let (p_first, p_best) = (placed(&first), placed(&best));
+    let bars = if p_best > p_first || (p_best == p_first && stocks.better(&best, &first, &lengths)) { best } else { first };
+    let start = group::to_solution(instance, &groups, &bars);
+    if instance.complete(&start) {
+        return Ok(improve(instance, &groups, &stocks, bars, settings));
+    }
+    // The searches on the pieces placed, as an instance of their own: its groups, its bars.
+    let reduced = instance.reduced_to(&start);
+    let reduced_groups = group::groups(&reduced);
+    let reduced_bars = group::to_bars(&reduced_groups, &start);
+    let mut solution = improve(&reduced, &reduced_groups, &stocks, reduced_bars, settings);
+    // The pieces left out laid on the bars, then on the stock they leave: the searches may free one.
+    let mut bars = group::to_bars(&groups, &solution);
+    let mut left: Vec<u64> = demand.clone();
+    for bar in &bars {
+        for &g in &bar.groups {
+            left[g] -= 1;
+        }
+    }
+    bars = fit_groups(&groups, &stocks, Fit::First, &left, bars);
+    solution = group::to_solution(instance, &groups, &bars);
+    Ok(solution)
+}
+
+/// The searches from the fits' solution `bars`, which places every piece of `instance`.
+fn improve(
+    instance: &Instance<Linear>,
+    groups: &[group::Group],
+    stocks: &Stocks,
+    mut bars: Bars,
+    settings: &LinearSettings,
+) -> Solution<Linear> {
+    let lengths: Vec<Length> = groups.iter().map(|g| g.length).collect();
     let bound = cost_bound(instance);
     if !stocks.done_at(&bars, bound) {
         // No solution is better: as few bars as can be, and nothing left of them to keep.
-        if let Some(perfect) = triplets::perfect(&groups, &stocks, settings.triplet_budget, settings.triplet_nodes, settings.seed) {
-            return Ok(group::to_solution(instance, &groups, &perfect));
+        if let Some(perfect) = triplets::perfect(groups, stocks, settings.triplet_budget, settings.triplet_nodes, settings.seed) {
+            return group::to_solution(instance, groups, &perfect);
         }
-        if let Some(better) = svc::sequential_value_correction(&groups, &stocks, settings, bound, &bars).0 {
+        if let Some(better) = svc::sequential_value_correction(groups, stocks, settings, bound, &bars).0 {
             bars = better;
         }
         if stocks.total(&bars) > bound {
-            local::eliminate(&mut bars, &lengths, &stocks, bound, settings, settings.local_budget);
+            local::eliminate(&mut bars, &lengths, stocks, bound, settings, settings.local_budget);
         }
         if instance.keep.is_some() {
-            local::concentrate(&mut bars, &lengths, &stocks, settings.local_budget);
+            local::concentrate(&mut bars, &lengths, stocks, settings.local_budget);
         }
     }
-    Ok(group::to_solution(instance, &groups, &bars))
+    group::to_solution(instance, groups, &bars)
 }
 
-/// Checks `solution` cuts exactly the instance's pieces from its bars: each bar from a stock with a
-/// copy left, its pieces between its trims, the spacing between them.
+/// Checks `solution` cuts the instance's pieces from its bars, as many as `crate::check_counts`
+/// asks: each bar from a stock with a copy left, its pieces between its trims, the spacing between them.
 pub(crate) fn check(instance: &Instance<Linear>, solution: &Solution<Linear>) -> Result<(), PackingError> {
     instance.validate()?;
     let mut placed = vec![0u64; instance.items.len()];
@@ -374,23 +433,13 @@ pub(crate) fn check(instance: &Instance<Linear>, solution: &Solution<Linear>) ->
             return Err(PackingError::NotSeparable { bin: b });
         }
     }
-    for (t, stock) in instance.stock.iter().enumerate() {
-        if stock.copies.is_some_and(|n| used[t] > u64::from(n)) {
-            return Err(PackingError::StockExceeded(t));
-        }
-    }
-    for (i, item) in instance.items.iter().enumerate() {
-        if placed[i] != u64::from(item.copies) {
-            return Err(PackingError::WrongCount { item: i, placed: placed[i], copies: u64::from(item.copies) });
-        }
-    }
-    Ok(())
+    crate::check_counts(instance, &placed, &used)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Bin;
+    use crate::{Bin, Reason, Unplaced};
 
     fn instance(bar: Length, spacing: Length, items: &[(Length, u32)]) -> Instance<Linear> {
         Instance {
@@ -425,7 +474,8 @@ mod tests {
             check(&Instance { margin: 5, ..instance(100, 0, &[(30, 1)]) }, &on_the_margin),
             Err(PackingError::OutOfStock { bin: 0, item: 0 })
         );
-        assert_eq!(solve(&Instance { margin: 5, ..instance(100, 0, &[(95, 1)]) }), Err(PackingError::ItemTooLarge(0)));
+        let too_long = Instance { margin: 5, ..instance(100, 0, &[(95, 1)]) };
+        assert_eq!(solve(&too_long).unwrap().bins, Vec::new());
     }
 
     #[test]
@@ -457,8 +507,12 @@ mod tests {
     }
 
     #[test]
-    fn a_piece_longer_than_the_bar_is_refused() {
-        assert_eq!(solve(&instance(100, 0, &[(50, 1), (101, 1)])), Err(PackingError::ItemTooLarge(1)));
+    fn a_piece_longer_than_the_bar_is_left_out() {
+        let inst = instance(100, 0, &[(50, 1), (101, 1)]);
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(solution.bins.len(), 1);
+        assert_eq!(crate::unplaced(&inst, &solution), vec![Unplaced { item: 1, copies: 1, reason: Reason::TooLarge }]);
     }
 
     #[test]
@@ -529,11 +583,54 @@ mod tests {
     }
 
     #[test]
+    fn random_short_stocks_leave_out_only_what_no_bar_left_holds() {
+        let mut rng = crate::rng::Rng(29);
+        let (mut short, mut whole) = (0, 0);
+        for _ in 0..200 {
+            let stock: Vec<LinearStock> = (0..rng.range(1, 3))
+                .map(|_| LinearStock { copies: Some(rng.range(1, 6) as u32), ..LinearStock::format(rng.range(50, 200)) })
+                .collect();
+            let items: Vec<(Length, u32)> = (0..rng.range(1, 8)).map(|_| (rng.range(5, 210), rng.range(1, 4) as u32)).collect();
+            let inst = Instance { stock, keep: (rng.range(0, 1) == 1).then_some(0), ..instance(100, rng.range(0, 3), &items) };
+            let solution = solve_with(&inst, &quick()).unwrap();
+            check(&inst, &solution).unwrap();
+            let unplaced = crate::unplaced(&inst, &solution);
+            if unplaced.is_empty() {
+                whole += 1
+            } else {
+                short += 1
+            }
+            for u in unplaced {
+                assert_eq!(u.reason == Reason::OutOfStock, (0..inst.stock.len()).any(|t| Linear::holds(&inst, t, u.item)));
+            }
+        }
+        assert!(short > 50 && whole > 20, "{short} short, {whole} whole");
+    }
+
+    #[test]
+    fn a_bar_freed_by_the_searches_takes_a_piece_left_out() {
+        // The fits lay the 103 on the 154 and a 76 on each 137: the last 76 is left out. The
+        // searches lay two 76 on the 154, the 103 on a 137: the other 137 is free for the last 76.
+        let long = LinearStock { copies: Some(1), ..LinearStock::format(154) };
+        let short = LinearStock { copies: Some(2), ..LinearStock::format(137) };
+        let inst = Instance { stock: vec![long, short], ..instance(100, 0, &[(103, 1), (76, 3)]) };
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(crate::unplaced(&inst, &solution), Vec::new());
+    }
+
+    #[test]
     fn copies_are_counted() {
         // Only two bars of 100 for three pieces of 60.
         let short = LinearStock { copies: Some(2), ..LinearStock::format(100) };
         let inst = Instance { stock: vec![short], ..instance(100, 0, &[(60, 3)]) };
-        assert_eq!(solve(&inst), Err(PackingError::NotEnoughStock));
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(solution.bins.len(), 2);
+        assert_eq!(crate::unplaced(&inst, &solution), vec![Unplaced { item: 0, copies: 1, reason: Reason::OutOfStock }]);
+        // Left out while a bar is left: not a solution.
+        let one = Solution { bins: vec![Bin { stock: 0, layout: vec![Piece { item: 0, offset: 0 }] }] };
+        assert_eq!(check(&inst, &one), Err(PackingError::WrongCount { item: 0, placed: 1, copies: 3 }));
         let three = Solution { bins: vec![Bin { stock: 0, layout: vec![Piece { item: 0, offset: 0 }] }; 3] };
         assert_eq!(check(&inst, &three), Err(PackingError::StockExceeded(0)));
     }
