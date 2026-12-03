@@ -10,7 +10,7 @@
 //! demand and the stock allow, its wastes filled again in unlimited stages; the values are
 //! corrected from pass to pass as for bars.
 
-use super::{Content, Cut, FirstCuts, Sheet, SheetInstance, SheetPlan, SheetSettings};
+use super::{Content, Cut, FirstCuts, GuillotineSettings, Sheet, SheetInstance, SheetPlan};
 use crate::power::Powers;
 use crate::rng::Rng;
 use crate::{Cost, Length, knapsack};
@@ -110,7 +110,7 @@ pub(super) struct Pattern {
 /// knapsacks have visited `svc_budget` nodes.
 pub(super) fn sequential_value_correction(
     instance: &SheetInstance,
-    settings: &SheetSettings,
+    settings: &GuillotineSettings,
     bound: Cost,
     best: &SheetPlan,
 ) -> Option<SheetPlan> {

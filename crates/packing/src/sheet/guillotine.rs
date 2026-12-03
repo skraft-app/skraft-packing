@@ -818,7 +818,7 @@ fn pieces(instance: &SheetInstance, order: Order) -> Vec<usize> {
 /// How long the sheets' search goes on. Its work is counted, not timed: no clock, and a run
 /// gives the same plan every time.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SheetSettings {
+pub struct GuillotineSettings {
     /// Pieces the ruin and recreate may lay, all its attempts together.
     pub budget: u64,
     /// Attempts in a row without progress — neither a sheet fewer nor the least filled sheet
@@ -862,9 +862,9 @@ pub struct SheetSettings {
     pub polish_tolerance: f64,
 }
 
-impl Default for SheetSettings {
+impl Default for GuillotineSettings {
     fn default() -> Self {
-        SheetSettings {
+        GuillotineSettings {
             budget: 5_000_000,
             stall: 10_000,
             stall_at_bound: 300,
@@ -894,11 +894,11 @@ impl Default for SheetSettings {
 /// recreate from the best so far, a complete search emptying the last sheets, and a search over
 /// strips for fewer sheets.
 pub fn solve(instance: &SheetInstance) -> Result<SheetPlan, PackingError> {
-    solve_with(instance, &SheetSettings::default())
+    solve_with(instance, &GuillotineSettings::default())
 }
 
 /// `solve` with its settings.
-pub fn solve_with(instance: &SheetInstance, settings: &SheetSettings) -> Result<SheetPlan, PackingError> {
+pub fn solve_with(instance: &SheetInstance, settings: &GuillotineSettings) -> Result<SheetPlan, PackingError> {
     let mut best = best_greedy(instance)?;
     let bound = cost_bound(instance);
     let done = |plan: &SheetPlan| instance.cost(plan) <= bound && instance.keep.is_none();
@@ -1097,8 +1097,8 @@ mod tests {
     }
 
     /// Short searches, for the many random instances.
-    fn quick() -> SheetSettings {
-        SheetSettings {
+    fn quick() -> GuillotineSettings {
+        GuillotineSettings {
             budget: 50_000,
             stall: 200,
             stall_at_bound: 200,
@@ -1108,7 +1108,7 @@ mod tests {
             strips_budget: 100_000,
             gather_budget: 20_000,
             seed: 1,
-            ..SheetSettings::default()
+            ..GuillotineSettings::default()
         }
     }
 

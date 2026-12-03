@@ -9,7 +9,7 @@
 //! is kept when it costs no more and leaves its least filled sheet emptier: the waste gathers
 //! on one sheet, until a sheet is freed.
 
-use super::{Choice, Cut, Failed, Opening, Sheet, SheetInstance, SheetPlan, SheetSettings, Split, downsize, lay_out, pack};
+use super::{Choice, Cut, Failed, GuillotineSettings, Opening, Sheet, SheetInstance, SheetPlan, Split, downsize, lay_out, pack};
 use crate::Cost;
 use crate::rng::Rng;
 
@@ -26,7 +26,7 @@ struct Laid {
 pub(super) fn ruin_and_recreate(
     instance: &SheetInstance,
     start: SheetPlan,
-    settings: &SheetSettings,
+    settings: &GuillotineSettings,
     bound: Cost,
     failed: &mut Failed,
 ) -> SheetPlan {

@@ -12,7 +12,7 @@
 //! instances of each set); the bars' searches: `--passes`, `--pattern-nodes`, `--budget`,
 //! `--local-budget`, or any of `LinearSettings`' fields by `--linear name=value`; the sheets'
 //! search: `--sheet-budget`, `--sheet-stall`, `--sheet-stall-at-bound`, `--sheet-svc-passes`,
-//! `--sheet-svc-budget`, `--sheet-last-budget`, or any of `SheetSettings`' fields by
+//! `--sheet-svc-budget`, `--sheet-last-budget`, or any of `GuillotineSettings`' fields by
 //! `--sheet name=value`; `--split train|test` runs every other instance of each set, the even
 //! or the odd ones — of the real cut lists, half the projects (`scripts/packing-tune.py` tunes
 //! the settings on the former, tests them on the latter).
@@ -30,7 +30,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings, LinearStock};
-use skraft_packing::sheet::guillotine::{self, FirstCuts, SheetInstance, SheetSettings};
+use skraft_packing::sheet::guillotine::{self, FirstCuts, GuillotineSettings, SheetInstance};
 use skraft_packing::sheet::rectangle::{self, RectangleInstance};
 use skraft_packing::sheet::{RectItem, SheetStock};
 
@@ -179,7 +179,7 @@ struct Options {
     /// `None`: all.
     split: Option<usize>,
     linear: LinearSettings,
-    sheet: SheetSettings,
+    sheet: GuillotineSettings,
     /// Where the real cut lists' workshop figures go, next to `--out`.
     workshop: PathBuf,
 }
@@ -217,7 +217,7 @@ fn set_linear(settings: &mut LinearSettings, text: &str) -> Result<(), String> {
 }
 
 /// Sets a sheet setting by its field's name, as `--sheet name=value` gives it.
-fn set_sheet(settings: &mut SheetSettings, text: &str) -> Result<(), String> {
+fn set_sheet(settings: &mut GuillotineSettings, text: &str) -> Result<(), String> {
     let (name, value) = assignment(text)?;
     let s = settings;
     match name {
@@ -277,7 +277,7 @@ fn main() -> ExitCode {
         first: usize::MAX,
         split: None,
         linear: LinearSettings::default(),
-        sheet: SheetSettings::default(),
+        sheet: GuillotineSettings::default(),
         workshop: PathBuf::new(),
     };
     let mut args = std::env::args().skip(1);

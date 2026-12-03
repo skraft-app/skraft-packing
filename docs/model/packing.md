@@ -265,7 +265,7 @@ which is how the grain is respected.
      more, where its pieces are dealt to leave one sheet emptier; the polish lays each sheet
      out alone. 5 million children gain little more, for 1.8 to 1.9 times the time rather than
      1.3.
-- **The search counts its work rather than time it** (`SheetSettings`): pieces laid in all
+- **The search counts its work rather than time it** (`GuillotineSettings`): pieces laid in all
   (5 million; the last sheets' search and the one over strips have their own budgets), and
   attempts in a row without progress (10 000; 300 once at the cost bound with offcuts to keep, `stall_at_bound`, and
   none for a single sheet at the bound, which the polish lays out). Progress means a cheaper
@@ -397,7 +397,7 @@ target/debug/skraft-packing-bench            # every set; or some: sheet-ur line
   projects. `--passes`, `--pattern-nodes`, `--budget`
   and `--local-budget` set the bars' searches, `--linear name=value` any of their settings
   (`LinearSettings`); `--sheet name=value` any of the sheets' settings
-  (`SheetSettings`: the budgets and stalls, and how the searches search — the ruin and
+  (`GuillotineSettings`: the budgets and stalls, and how the searches search — the ruin and
   recreate's blink, share, most and shake, the value correction's power sweep, the last sheets'
   groups, the polish's tolerance).
 - **Tuning** (`scripts/packing-tune.py`, `--problem sheets` or `bars`): the settings raced by successive halving on

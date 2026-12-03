@@ -10,7 +10,7 @@
 //! are the free ones on all but about 2 % of the literature's instances (decision 0003). Which
 //! search would lay parts freely is left to the decision shared with the nesting.
 
-use super::guillotine::{self, FirstCuts, SheetInstance, SheetSettings};
+use super::guillotine::{self, FirstCuts, GuillotineSettings, SheetInstance};
 use super::{Placement, RectItem, SheetStock};
 use crate::{Cost, Length, PackingError};
 
@@ -66,11 +66,11 @@ impl RectangleInstance {
 
 /// The plan of `instance`: its guillotine plan, each sheet's placements.
 pub fn solve(instance: &RectangleInstance) -> Result<RectanglePlan, PackingError> {
-    solve_with(instance, &SheetSettings::default())
+    solve_with(instance, &GuillotineSettings::default())
 }
 
 /// `solve` with the guillotine solver's settings.
-pub fn solve_with(instance: &RectangleInstance, settings: &SheetSettings) -> Result<RectanglePlan, PackingError> {
+pub fn solve_with(instance: &RectangleInstance, settings: &GuillotineSettings) -> Result<RectanglePlan, PackingError> {
     let plan = guillotine::solve_with(&instance.guillotine(), settings)?;
     Ok(RectanglePlan { sheets: plan.sheets.iter().map(|s| RectangleSheet { stock: s.stock, placements: s.placements() }).collect() })
 }

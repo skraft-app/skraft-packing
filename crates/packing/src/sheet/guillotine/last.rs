@@ -7,7 +7,7 @@
 //! sheet above the best often only needs its few emptiest sheets dealt again in the right way.
 //! One format only: with several, which sheet to free is a matter of costs.
 
-use super::{Cut, Failed, Sheet, SheetInstance, SheetPlan, SheetSettings, lay_out};
+use super::{Cut, Failed, GuillotineSettings, Sheet, SheetInstance, SheetPlan, lay_out};
 use crate::Cost;
 use crate::rng::Rng;
 
@@ -17,7 +17,7 @@ use crate::rng::Rng;
 pub(super) fn empty_sheets(
     instance: &SheetInstance,
     mut plan: SheetPlan,
-    settings: &SheetSettings,
+    settings: &GuillotineSettings,
     bound: Cost,
     failed: &mut Failed,
 ) -> SheetPlan {
@@ -196,7 +196,7 @@ mod tests {
         let one =
             || pack(&instance, &[0], Choice::Area, Split::ShorterLeftover, &Opening::only(&instance, 0)).expect("a sheet").sheets.remove(0);
         let plan = SheetPlan { sheets: (0..4).map(|_| one()).collect() };
-        let settings = SheetSettings { last_budget: 100_000, ..SheetSettings::default() };
+        let settings = GuillotineSettings { last_budget: 100_000, ..GuillotineSettings::default() };
         let plan = empty_sheets(&instance, plan, &settings, cost_bound(&instance), &mut Failed::default());
         assert_eq!(plan.sheets.len(), 1);
         assert_eq!(check(&instance, &plan), Ok(()));
