@@ -1,9 +1,9 @@
 //! The parts of each split put in the order the rules ask (`StageOrder`), once the solution is
-//! found (docs/model/packing.md#sheets). The parts of a split span its rectangle the other way:
-//! laid again one after the other from its start, in any order, the cuts stay guillotine, at the
-//! same stages, as many.
+//! found, by PackingSolver's criteria (its `sort_subplates`; docs/model/packing.md#sheets). The
+//! parts of a split span its rectangle the other way: laid again one after the other from its
+//! start, in any order, the cuts stay guillotine, at the same stages, as many.
 
-use std::cmp::{Ordering, Reverse};
+use std::cmp::Ordering;
 
 use super::{Content, Cut, Guillotine, StageOrder};
 use crate::{Instance, Length, Solution};
@@ -19,64 +19,77 @@ pub(super) fn order_stages(instance: &Instance<Guillotine>, solution: &mut Solut
     }
 }
 
-/// Orders the tree under `cut`, its parts' trees first; returns the area of its pieces.
-fn order_cut(instance: &Instance<Guillotine>, order: StageOrder, cut: &mut Cut) -> i128 {
+/// What a part is ordered by, PackingSolver's: its pieces' extent along `x` and `y` — a piece's
+/// own, a split's the sum of its parts' along it and the largest across, an offcut none —, its
+/// waste and its area.
+#[derive(Clone, Copy)]
+struct Measure {
+    x: Length,
+    y: Length,
+    /// Its offcuts' areas, and what its splits leave past their last part, the cut before it
+    /// not counted.
+    waste: i128,
+    area: i128,
+}
+
+/// Orders the tree under `cut`, its parts' trees first; returns its measure.
+fn order_cut(instance: &Instance<Guillotine>, order: StageOrder, cut: &mut Cut) -> Measure {
+    let area = i128::from(cut.length) * i128::from(cut.width);
     let Content::Split { along_x, parts } = &mut cut.content else {
         return match cut.content {
-            Content::Piece { .. } => i128::from(cut.length) * i128::from(cut.width),
-            _ => 0,
+            Content::Piece { .. } => Measure { x: cut.length, y: cut.width, waste: 0, area },
+            _ => Measure { x: 0, y: 0, waste: area, area },
         };
     };
     let along_x = *along_x;
-    let mut keyed: Vec<(Key, Cut)> = parts
+    let along = |c: &Cut| if along_x { c.length } else { c.width };
+    let (size, across) = if along_x { (cut.length, cut.width) } else { (cut.width, cut.length) };
+    let mut keyed: Vec<(Measure, bool, Cut)> = parts
         .drain(..)
         .map(|mut part| {
-            let filled = order_cut(instance, order, &mut part);
-            let size = if along_x { part.length } else { part.width };
-            let area = i128::from(part.length) * i128::from(part.width);
+            let measure = order_cut(instance, order, &mut part);
             let offcut = part.content == Content::Offcut;
-            (Key { offcut, size, filled, area }, part)
+            (measure, offcut, part)
         })
         .collect();
-    // Stable: on a tie, the solver's order.
-    keyed.sort_by(|(a, _), (b, _)| a.offcut.cmp(&b.offcut).then_with(|| a.compare(b, order)));
-    let filled = keyed.iter().map(|(key, _)| key.filled).sum();
+    let used: Length = keyed.iter().map(|(_, _, p)| along(p)).sum::<Length>() + instance.spacing * (keyed.len() as Length - 1);
+    let tail = (size - used - instance.spacing).max(0);
+    let mut measure = Measure { x: 0, y: 0, waste: i128::from(tail) * i128::from(across), area };
+    for (m, _, _) in &keyed {
+        if along_x {
+            measure.x += m.x;
+            measure.y = measure.y.max(m.y);
+        } else {
+            measure.y += m.y;
+            measure.x = measure.x.max(m.x);
+        }
+        measure.waste += m.waste;
+    }
+    // Lengths 1 and 2: along the split and across it. Stable: on a tie, the solver's order.
+    let lengths = |m: &Measure| if along_x { (m.x, m.y) } else { (m.y, m.x) };
+    keyed.sort_by(|(a, a_off, _), (b, b_off, _)| {
+        let (a1, a2) = lengths(a);
+        let (b1, b2) = lengths(b);
+        // The denser first: waste / area smaller, by cross products.
+        let density = (a.waste * b.area).cmp(&(b.waste * a.area));
+        a_off.cmp(b_off).then_with(|| match order {
+            StageOrder::Solver => Ordering::Equal,
+            StageOrder::Size => b1.cmp(&a1).then(b2.cmp(&a2)),
+            StageOrder::Density => density.then(b2.cmp(&a2)).then(b1.cmp(&a1)),
+        })
+    });
     let mut next = if along_x { cut.x } else { cut.y };
-    for (_, mut part) in keyed {
+    for (_, _, mut part) in keyed {
         let at = if along_x { part.x } else { part.y };
         if along_x {
             part.shift(next - at, 0);
         } else {
             part.shift(0, next - at);
         }
-        next += if along_x { part.length } else { part.width } + instance.spacing;
+        next += along(&part) + instance.spacing;
         parts.push(part);
     }
-    filled
-}
-
-/// What a part is ordered by.
-struct Key {
-    offcut: bool,
-    /// Along the split.
-    size: Length,
-    /// The area of its pieces, and its own.
-    filled: i128,
-    area: i128,
-}
-
-impl Key {
-    /// The first of the two in `order`.
-    fn compare(&self, other: &Key, order: StageOrder) -> Ordering {
-        let size = Reverse(self.size).cmp(&Reverse(other.size));
-        // The denser first: filled / area larger, by cross products.
-        let density = (other.filled * self.area).cmp(&(self.filled * other.area));
-        match order {
-            StageOrder::Solver => Ordering::Equal,
-            StageOrder::Size => size.then(density),
-            StageOrder::Density => density.then(size),
-        }
-    }
+    measure
 }
 
 impl Cut {
@@ -147,6 +160,31 @@ mod tests {
         order_stages(&instance, &mut solution);
         check(&instance, &solution).unwrap();
         assert_eq!(parts(&solution), vec![(0, Some(0)), (20, Some(2)), (40, Some(1)), (90, None)]);
+    }
+
+    #[test]
+    fn by_size_the_pieces_not_their_part() {
+        // On a sheet of 100 × 30, a strip 20 deep holding a piece 30 × 5 and offcuts, then a strip
+        // 10 deep, one piece: by its pieces, the first is 5 deep, PackingSolver's measure; it
+        // goes after.
+        let item = |length, width| RectItem { length, width, copies: 1, rotate: false };
+        let instance = Instance {
+            stock: vec![SheetStock::format(100, 30)],
+            spacing: 0,
+            margin: 0,
+            keep: None,
+            items: vec![item(30, 5), item(100, 10)],
+            rules: Guillotine { order: StageOrder::Size, ..Guillotine::default() },
+        };
+        let piece = |item| Content::Piece { item, turned: false };
+        let recut = Content::Split { along_x: false, parts: vec![leaf(0, 0, 30, 5, piece(0)), leaf(0, 5, 30, 15, Content::Offcut)] };
+        let strip = Content::Split { along_x: true, parts: vec![leaf(0, 0, 30, 20, recut), leaf(30, 0, 70, 20, Content::Offcut)] };
+        let parts = vec![leaf(0, 0, 100, 20, strip), leaf(0, 20, 100, 10, piece(1))];
+        let mut solution = Solution { bins: vec![Bin { stock: 0, layout: leaf(0, 0, 100, 30, Content::Split { along_x: false, parts }) }] };
+        order_stages(&instance, &mut solution);
+        check(&instance, &solution).unwrap();
+        let at: Vec<_> = solution.bins[0].layout.placements().iter().map(|p| (p.item, p.y)).collect();
+        assert_eq!(at, vec![(1, 0), (0, 10)]);
     }
 
     #[test]

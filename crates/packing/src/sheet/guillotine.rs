@@ -43,9 +43,11 @@ pub enum StageOrder {
     /// As the solver laid them.
     #[default]
     Solver,
-    /// The largest along the split first, then the densest.
+    /// The largest first by their pieces' extent along the split, then across it (PackingSolver's
+    /// `l1,l2`).
     Size,
-    /// The densest first (the pieces' area over the part's), then the largest.
+    /// The densest first (the least waste over the part's area), then the largest across the
+    /// split, then along it (PackingSolver's `d,l2,l1`).
     Density,
 }
 
