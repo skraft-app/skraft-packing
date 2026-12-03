@@ -27,9 +27,18 @@ never reads the document.
   problem type (`Problem`: `Linear`, `Guillotine`, `Rectangle`) brings its stock, its items, its
   offcuts kept, its layout and its settings, and implements the functions every problem has, at
   the crate's root: `solve`, `solve_with`, `check`, `lower_bound`, `cost_bound`.
-  `Instance::validate` refuses an instance that has no solution: a size that is not positive, or an
-  item that fits no bar or sheet (`PackingError`). **Why**: a caller builds every instance the
-  same way, and the compiler keeps each problem's types apart.
+  `Instance::validate` refuses an instance that cannot be solved: no stock, or a size that is not
+  positive (`PackingError`). **Why**: a caller builds every instance the same way, and the
+  compiler keeps each problem's types apart.
+- **A short stock places what it can** ([0006](../decisions/0006-short-stock-places-what-it-can.md)):
+  when the stock runs short, or a piece fits on none of it, the solution leaves pieces out, and
+  `unplaced` lists them, item by item, with their reason (`TooLarge`, `OutOfStock`): the copies
+  wanted less those placed, nothing stored beside the bins. A solution placing more area (or
+  length) is better, then a cheaper one. The greedies leave out a piece no stock left holds; the
+  searches improve the best greedy's solution as one of the instance reduced to the pieces it
+  places (`Instance::reduced_to`), with that instance's cost bound; the pieces left out are then
+  laid on the stock the searches left. **Why**: the workshop cuts what it has and learns what to
+  buy, as with OpenCutList; derived, the list cannot disagree with the bins.
 - **The stock** ([0002](../decisions/0002-workshop-criteria.md)): several bars or
   sheets (`LinearStock`, `SheetStock`), formats and offcuts. Each has its sizes, its copies
   (`None`: as many as needed) and its cost (`Cost = i64`, in the caller's unit). Without a cost,
@@ -77,7 +86,8 @@ solution holds its pieces with their offsets, the first after the margin.
   (`linear/group.rs`). The solution hands each group's pieces out item by item.
 - **`solve`** chains its solvers, and stops as soon as a solution reaches the cost bound (with
   nothing to keep):
-  1. **First fit and best fit decreasing** (`fit_decreasing`): the better.
+  1. **First fit and best fit decreasing** (`fit_decreasing`): the one placing the most length
+     (all of it, unless the stock is short), then the better.
   2. **Triplets filling bars exactly** (`linear/triplets.rs`), with one format of unlimited
      copies, when the pieces are three per bar and their lengths fill that many bars to the
      unit: a depth-first search for their exact cover by triplets. Each bar takes the piece
@@ -192,8 +202,9 @@ quarter turn only when `rotate` allows it, which is how the grain is respected.
 - **`solve`** chains its solvers, and stops as soon as a solution reaches the cost bound (with
   nothing to keep):
   1. **The best greedy** (`best_greedy`): the greedy with every combination of the 6 orders,
-     3 choices and 6 splits (108 runs), each downsized. It keeps the cheapest solution, then the one
-     keeping most, then the one that uses the least of its last sheet.
+     3 choices and 6 splits (108 runs), each downsized. It keeps the solution placing the most
+     area (all of it, unless the stock is short), then the cheapest, then the one keeping most,
+     then the one that uses the least of its last sheet.
   2. **Sequential value correction over sheets** (`sheet/guillotine/svc.rs`), when the copies count: at
      least two pieces per kind on average (a kind: pieces of one size and grain). It is the
      bars' method with sheet patterns, for cut lists of few kinds and many pieces, where
@@ -346,7 +357,10 @@ margin and grown by the spacing).
 
 ### The checker
 
-`check` accepts a solution of `Linear` only if it cuts each item exactly as many times as its
+Every problem's `check` counts alike (`check_counts`): no stock used past its copies, no item
+placed more than its copies, nor fewer unless every stock that holds it is used up, so that a
+solution leaves a piece out only when no stock is left for it.
+`check` accepts a solution of `Linear` only if it cuts each item as many times as its
 copies, every piece within the bar's margins, with at least the spacing between pieces, and uses no more
 copies of a stock than there are. Of `Guillotine`, it checks the copies too, then the tree:
 - each root is its stock's sheet within its trims;
@@ -357,7 +371,7 @@ copies of a stock than there are. Of `Guillotine`, it checks the copies too, the
 - each root split runs the way `first_cuts` sets, unless one of its parts is a piece or the
   first stage may be skipped;
 - each piece is exactly its rectangle, turned only if its item may be;
-- each item is cut as many times as its copies.
+- each item is cut as many times as its copies, as counted above.
 
 Of `Rectangle`, it checks the copies, each piece within the margins and turned only if its item
 may be, and every two pieces of a sheet at least the spacing apart along `x` or along `y`, so

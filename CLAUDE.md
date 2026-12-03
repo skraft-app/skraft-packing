@@ -24,8 +24,8 @@ Rust, no dependency (`serde` optional), native and WebAssembly. How it works:
 
 Skraft takes the crate `skraft-packing` by a git dependency pinned to a commit. Its public API
 (`linear`, `sheet` and its `guillotine` and `rectangle`: instances, settings, `solve`, solutions and
-cut trees, `cuts`, `offcuts`, `check`, the bounds) changes only with Skraft in mind: a breaking
-change says so in its commit, and Skraft moves its pin in the same breath. Prices and standard sizes
+cut trees, `cuts`, `offcuts`, `check`, `unplaced`, the bounds) changes only with Skraft in mind: a
+breaking change says so in its commit, and Skraft moves its pin in the same breath. Prices and standard sizes
 are the material's, in Skraft's model (its decision 0064): here, a stock has one integer cost,
 nothing more.
 
