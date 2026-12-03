@@ -18,6 +18,7 @@ use stock::Stocks;
 /// Pieces cut from bars: no rules of its own. The spacing is the saw's kerf, the margin what it
 /// trims off each end, the offcut kept the shortest worth keeping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Linear;
 
 impl Problem for Linear {
@@ -50,6 +51,7 @@ impl Problem for Linear {
 
 /// A bar on the shelves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LinearStock {
     pub length: Length,
     /// How many there are; `None`: as many as needed.
@@ -80,6 +82,7 @@ impl Stock for LinearStock {
 
 /// A length wanted, `copies` times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LinearItem {
     pub length: Length,
     pub copies: u32,
@@ -112,6 +115,7 @@ pub fn kept_offcuts(instance: &Instance<Linear>, solution: &Solution<Linear>) ->
 
 /// A piece of a bar: which item, from where along the bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Piece {
     pub item: usize,
     pub offset: Length,

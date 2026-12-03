@@ -18,6 +18,7 @@ use crate::{Bin, Cost, Instance, Length, PackingError, Problem, Solution};
 
 /// Parts cut from sheets by guillotine cuts, and the rules of the cuts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Guillotine {
     /// How many stages of cuts a sheet may take, `None` for no limit. A piece shorter than its
     /// part at the last stage is freed from its waste by one more cut (a recut).
@@ -65,6 +66,7 @@ impl Problem for Guillotine {
 /// Which way the first stage's cuts run (decision 0002). « Across » a side means severing it: the
 /// cuts run along the other side, one after the other along this one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum FirstCuts {
     /// Either way.
     #[default]
@@ -97,6 +99,7 @@ impl Bin<Guillotine> {
 
 /// A rectangle of a sheet, and what becomes of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Cut {
     pub x: Length,
     pub y: Length,
@@ -107,6 +110,7 @@ pub struct Cut {
 
 /// What becomes of a rectangle of a sheet.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Content {
     /// A piece, exactly the rectangle.
     Piece { item: usize, turned: bool },

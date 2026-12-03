@@ -7,3 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Only `serde`, optional: the instances and solutions cross to and from a web worker in Skraft
+# (its docs/model/packing.md); without the feature the crate has no dependency.
+serde = { version = "1", features = ["derive"], optional = true }
+
+[features]
+serde = ["dep:serde"]
+
+[dev-dependencies]
+serde_json.workspace = true

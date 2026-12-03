@@ -14,7 +14,8 @@ What was tried, kept or dropped, with its measures: [the experiments](../experim
 ## The crate
 
 `crates/packing` (`skraft-packing`): no document, no GPU, no clock, no dependency. It builds for
-the web target as it is. The model will build an instance from the cut list, and the solver
+the web target as it is. Its feature `serde` (the only dependency, optional) makes the
+instances and solutions serialisable: Skraft sends them to a web worker and back. The model will build an instance from the cut list, and the solver
 never reads the document.
 
 - **Lengths are integers** (`Length = i64`), in the caller's unit (a tenth of a millimetre for

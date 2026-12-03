@@ -3,7 +3,7 @@
 The cutting and packing solvers of [Skraft](https://github.com/skraft-app/skraft): lengths laid on
 bars, parts on sheets by guillotine cuts, their bounds, a checker, and the bench that measures them
 against the literature and against OpenCutList's (PackingSolver's) solutions of real cut lists. Pure
-Rust, no dependency, native and WebAssembly. How it works:
+Rust, no dependency (`serde` optional), native and WebAssembly. How it works:
 [docs/model/packing.md](docs/model/packing.md); what was tried:
 [docs/experiments.md](docs/experiments.md); why our own solver: [docs/decisions/](docs/decisions/).
 
