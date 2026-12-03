@@ -39,12 +39,16 @@ pub trait Problem: Sized + Debug + Clone + PartialEq + Eq {
     fn check(instance: &Instance<Self>, solution: &Solution<Self>) -> Result<(), PackingError>;
     fn lower_bound(instance: &Instance<Self>) -> u64;
     fn cost_bound(instance: &Instance<Self>) -> Cost;
+    /// How much of its bar or sheet a layout's pieces take: their lengths or their areas.
+    fn filled(instance: &Instance<Self>, layout: &Self::Layout) -> i64;
 }
 
 /// A bar or a sheet on the shelves.
 pub trait Stock: Debug + Clone + Copy + PartialEq + Eq {
     /// What one costs.
     fn cost(&self) -> Cost;
+    /// Whether it is an offcut kept from an earlier solution rather than a format bought.
+    fn is_offcut(&self) -> bool;
 }
 
 /// Pieces to cut or lay, taken from the stock.
@@ -116,12 +120,23 @@ pub struct Bin<P: Problem> {
 
 /// The best solution of the problem's solver, with its default settings.
 pub fn solve<P: Problem>(instance: &Instance<P>) -> Result<Solution<P>, PackingError> {
-    P::solve_with(instance, &P::Settings::default())
+    solve_with(instance, &P::Settings::default())
 }
 
 /// `solve` with its settings.
 pub fn solve_with<P: Problem>(instance: &Instance<P>, settings: &P::Settings) -> Result<Solution<P>, PackingError> {
-    P::solve_with(instance, settings)
+    let mut solution = P::solve_with(instance, settings)?;
+    order_bins(instance, &mut solution);
+    Ok(solution)
+}
+
+/// The bins in the workshop's order (docs/model/packing.md#the-crate): the offcuts kept first,
+/// then by stock in the instance's order, each stock's the fullest first; on a tie, the solver's
+/// order.
+fn order_bins<P: Problem>(instance: &Instance<P>, solution: &mut Solution<P>) {
+    solution
+        .bins
+        .sort_by_cached_key(|bin| (!instance.stock[bin.stock].is_offcut(), bin.stock, std::cmp::Reverse(P::filled(instance, &bin.layout))));
 }
 
 /// Checks `solution` is one of `instance`'s: every piece placed as many times as its copies, within

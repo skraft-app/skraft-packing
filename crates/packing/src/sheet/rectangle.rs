@@ -49,6 +49,10 @@ impl Problem for Rectangle {
     fn cost_bound(instance: &Instance<Rectangle>) -> Cost {
         cost_bound(instance)
     }
+
+    fn filled(instance: &Instance<Rectangle>, layout: &Vec<Placement>) -> i64 {
+        super::area(&instance.items, layout)
+    }
 }
 
 /// How long the search goes on: the guillotine solver's, whose solutions are this problem's for now

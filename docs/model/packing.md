@@ -46,6 +46,12 @@ never reads the document.
   and takes the piece, the larger first on a tie. Once a solution is made, each bar or sheet moves
   to the cheapest stock with a copy left that still holds its pieces (`downsize`), the fullest
   first; a sheet's pieces are laid out again on the new stock.
+- **The bins come in the workshop's order** (`solve_with`, every problem's): the offcuts kept
+  from earlier solutions first, then by stock in the instance's order, each stock's the fullest
+  first (`Problem::filled`: the pieces' lengths or areas); on a tie, the solver's order. **Why**:
+  a cut list starts with the offcuts on the shelves, takes the formats as the user listed them,
+  and leaves the emptiest bar or sheet last, the one whose waste the searches gather. Only the
+  order changes: the cost, the cuts and the offcuts are the same.
 - **Offcuts kept** (`keep`: a length for bars; a length and a width, either way, for sheets).
   An offcut at least that size is worth keeping: past a bar's last piece and the cut after it,
   or a sheet tree's offcut leaf. `kept_offcuts` lists a solution's. A workshop's cut list keeps

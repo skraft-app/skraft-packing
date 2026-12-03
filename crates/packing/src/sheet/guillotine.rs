@@ -61,6 +61,10 @@ impl Problem for Guillotine {
     fn cost_bound(instance: &Instance<Guillotine>) -> Cost {
         cost_bound(instance)
     }
+
+    fn filled(instance: &Instance<Guillotine>, layout: &Cut) -> i64 {
+        super::area(&instance.items, &layout.placements())
+    }
 }
 
 /// Which way the first stage's cuts run (decision 0002). « Across » a side means severing it: the
@@ -1153,6 +1157,16 @@ mod tests {
             assert_eq!(spent_again, spent);
         }
         assert!(repeated > 100, "{repeated} failures remembered");
+    }
+
+    #[test]
+    fn sheets_the_fullest_first() {
+        // Three pieces of 90 × 90 take a sheet each, the small one a fourth: it comes last.
+        let inst = instance(100, 100, 0, &[(60, 40, 1, false), (90, 90, 3, false)]);
+        let solution = crate::solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        let fills: Vec<Length> = solution.bins.iter().map(|b| Guillotine::filled(&inst, &b.layout)).collect();
+        assert_eq!(fills, vec![8100, 8100, 8100, 2400]);
     }
 
     #[test]
