@@ -306,7 +306,9 @@ by the spacing).
 - **The plan is the guillotine's** (`RectangleInstance::guillotine`): the same stock, spacing,
   margin and items, no limit of stages. **Why**: a guillotine plan is a free plan, and the best
   known guillotine costs are the free ones on all but about 2 % of the literature's instances;
-  which search would lay parts freely is decided with the nesting's, by measure.
+  which search would lay parts freely is decided with the nesting's, by measure. Its settings
+  are its own (`RectangleSettings`), today the guillotine's search's alone: a caller does not
+  depend on how « Rectangle » is solved ([0005](../decisions/0005-one-instance-for-every-problem.md)).
 - **The bounds are the guillotine's** (`lower_bound`, `cost_bound`): area, L2, the dual
   feasible functions and the pieces no two of which share a sheet assume no guillotine.
 

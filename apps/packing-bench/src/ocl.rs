@@ -24,7 +24,7 @@ use std::time::Instant;
 use serde_json::Value;
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearStock};
 use skraft_packing::sheet::guillotine::{self, FirstCuts, SheetInstance};
-use skraft_packing::sheet::rectangle::{self, RectangleInstance};
+use skraft_packing::sheet::rectangle::{self, RectangleInstance, RectangleSettings};
 use skraft_packing::sheet::{RectItem, SheetStock};
 use skraft_packing::{Cost, Length};
 
@@ -346,7 +346,7 @@ fn run_rectangle(name: &str, json: &Value, options: &Options) -> Result<Run, Str
     let inst = RectangleInstance { stock, spacing: units.length(&parameters["fake_spacing"]), margin, keep: Some((0, 0)), items };
     let costs: Vec<Cost> = inst.stock.iter().map(|s| s.cost()).collect();
     let start = Instant::now();
-    let plan = rectangle::solve_with(&inst, &options.sheet).map_err(|e| format!("{name}: {e:?}"))?;
+    let plan = rectangle::solve_with(&inst, &RectangleSettings { guillotine: options.sheet }).map_err(|e| format!("{name}: {e:?}"))?;
     let millis = start.elapsed().as_secs_f64() * 1e3;
     rectangle::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
     Ok(Run {

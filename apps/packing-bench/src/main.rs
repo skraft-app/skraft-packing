@@ -31,7 +31,7 @@ use std::time::Instant;
 
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings, LinearStock};
 use skraft_packing::sheet::guillotine::{self, FirstCuts, GuillotineSettings, SheetInstance};
-use skraft_packing::sheet::rectangle::{self, RectangleInstance};
+use skraft_packing::sheet::rectangle::{self, RectangleInstance, RectangleSettings};
 use skraft_packing::sheet::{RectItem, SheetStock};
 
 /// A set of instances: a folder of PackingSolver's data, or a list of them with their best
@@ -476,7 +476,8 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                         .collect::<Result<_, String>>()?,
                 };
                 let start = Instant::now();
-                let plan = rectangle::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
+                let plan = rectangle::solve_with(&inst, &RectangleSettings { guillotine: options.sheet })
+                    .map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
                 rectangle::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
                 Run { instance, best_known, bound: rectangle::lower_bound(&inst), ours: plan.sheets.len() as u64, millis, costed: false }

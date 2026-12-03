@@ -42,6 +42,13 @@ pub struct RectangleSheet {
     pub placements: Vec<Placement>,
 }
 
+/// How long the search goes on: the guillotine solver's, whose plans are this problem's for now
+/// (decision 0005). A search laying parts freely would add its own.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RectangleSettings {
+    pub guillotine: GuillotineSettings,
+}
+
 impl RectangleInstance {
     /// The guillotine instance whose plans are this one's: the same stock, spacing, margin and
     /// items, no limit of stages.
@@ -66,12 +73,12 @@ impl RectangleInstance {
 
 /// The plan of `instance`: its guillotine plan, each sheet's placements.
 pub fn solve(instance: &RectangleInstance) -> Result<RectanglePlan, PackingError> {
-    solve_with(instance, &GuillotineSettings::default())
+    solve_with(instance, &RectangleSettings::default())
 }
 
-/// `solve` with the guillotine solver's settings.
-pub fn solve_with(instance: &RectangleInstance, settings: &GuillotineSettings) -> Result<RectanglePlan, PackingError> {
-    let plan = guillotine::solve_with(&instance.guillotine(), settings)?;
+/// `solve` with its settings.
+pub fn solve_with(instance: &RectangleInstance, settings: &RectangleSettings) -> Result<RectanglePlan, PackingError> {
+    let plan = guillotine::solve_with(&instance.guillotine(), &settings.guillotine)?;
     Ok(RectanglePlan { sheets: plan.sheets.iter().map(|s| RectangleSheet { stock: s.stock, placements: s.placements() }).collect() })
 }
 
