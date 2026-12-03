@@ -120,7 +120,8 @@ def run(problem, out_dir, config, seed, first, split, tag):
     """The bench on `split`, `first` instances per set (0: all), with `config` and `seed`: its
     rows and the real cut lists' workshop rows, keyed by (set, instance)."""
     out = os.path.join(out_dir, f"{tag}-s{seed}.csv")
-    args = [BENCH, "--split", split, "--out", out, problem.option, f"seed={seed}"]
+    # One instance at a time: the workers already run several benches at once.
+    args = [BENCH, "--split", split, "--jobs", "1", "--out", out, problem.option, f"seed={seed}"]
     if first:
         args += ["--first", str(first)]
     for name, value in config.items():
