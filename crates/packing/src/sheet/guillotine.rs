@@ -86,6 +86,14 @@ impl Problem for Guillotine {
     fn filled(instance: &Instance<Guillotine>, layout: &Cut) -> i64 {
         super::area(&instance.items, &layout.placements())
     }
+
+    fn pieces(layout: &Cut) -> Vec<usize> {
+        layout.placements().iter().map(|p| p.item).collect()
+    }
+
+    fn holds(instance: &Instance<Guillotine>, t: usize, i: usize) -> bool {
+        super::holds(&instance.stock[t], instance.margin, &instance.items[i])
+    }
 }
 
 /// Which way the first stage's cuts run (decision 0002). « Across » a side means severing it: the
@@ -279,7 +287,7 @@ impl Cut {
 }
 
 impl Instance<Guillotine> {
-    /// Checks the instance can be solved: a stock, positive sizes, every item on some sheet.
+    /// Checks the instance can be solved: a stock, positive sizes.
     fn solvable(&self) -> Result<(), PackingError> {
         let stages_ok = self.rules.stages.is_none_or(|n| n >= 2);
         if self.stock.is_empty() || self.spacing < 0 || self.margin < 0 || !stages_ok {
@@ -294,9 +302,6 @@ impl Instance<Guillotine> {
         for (i, item) in self.items.iter().enumerate() {
             if item.length <= 0 || item.width <= 0 {
                 return Err(PackingError::InvalidItem(i));
-            }
-            if !(0..self.stock.len()).any(|t| item.orientations().any(|turned| self.fits(t, item.size(turned)))) {
-                return Err(PackingError::ItemTooLarge(i));
             }
         }
         Ok(())
@@ -506,12 +511,12 @@ impl Tree {
 /// cut in two by `split`. Every cut runs across the rectangle it splits, so the solution is a
 /// guillotine one (Jylänki's « guillotine » heuristic, the global best fit).
 ///
-/// A new sheet is cut from the cheapest stock per area that takes the piece; at the end, each
-/// sheet moves to the cheapest stock its pieces still fit (`downsize`).
+/// A new sheet is cut from the cheapest stock per area that takes the piece, the piece left out
+/// when none has a copy left; at the end, each sheet moves to the cheapest stock its pieces still
+/// fit (`downsize`).
 pub fn greedy(instance: &Instance<Guillotine>, order: Order, choice: Choice, split: Split) -> Result<Solution<Guillotine>, PackingError> {
     instance.validate()?;
-    let mut solution =
-        pack(instance, &pieces(instance, order), choice, split, &Opening::new(instance)).ok_or(PackingError::NotEnoughStock)?;
+    let mut solution = pack_what_fits(instance, &pieces(instance, order), choice, split, &Opening::new(instance));
     downsize(instance, &mut solution, &mut 0, &mut Failed::default());
     Ok(solution)
 }
@@ -727,6 +732,29 @@ pub(crate) fn pack(
     split: Split,
     open: &Opening,
 ) -> Option<Solution<Guillotine>> {
+    lay_pieces(instance, sequence, choice, split, open, false)
+}
+
+/// `pack`, a piece left out when the stock `open` allows runs out for it (decision 0006).
+pub(crate) fn pack_what_fits(
+    instance: &Instance<Guillotine>,
+    sequence: &[usize],
+    choice: Choice,
+    split: Split,
+    open: &Opening,
+) -> Solution<Guillotine> {
+    lay_pieces(instance, sequence, choice, split, open, true).unwrap_or_default()
+}
+
+/// `pack`, or with `partial` `pack_what_fits`.
+fn lay_pieces(
+    instance: &Instance<Guillotine>,
+    sequence: &[usize],
+    choice: Choice,
+    split: Split,
+    open: &Opening,
+    partial: bool,
+) -> Option<Solution<Guillotine>> {
     let spacing = instance.spacing;
     let mut left = open.left.clone();
     let mut tree = Tree { nodes: Vec::with_capacity(4 * sequence.len() + 1) };
@@ -777,19 +805,24 @@ pub(crate) fn pack(
             Some((_, s, f, turned, layout)) => (s, f, turned, layout),
             None => {
                 // A new sheet: the first stock with a copy left that takes the piece.
-                let (stock, rect, turned, layout) =
-                    open.order.iter().copied().filter(|&t| left[t].is_none_or(|n| n > 0)).find_map(|t| {
-                        let rect = instance.inner(t);
-                        let root = Slot { node: usize::MAX, rect, series: None };
-                        spec.orientations()
-                            .filter(|&turned| instance.fits(t, spec.size(turned)))
-                            .filter_map(|turned| {
-                                let (l, w) = spec.size(turned);
-                                lay(root, &rect, l, w).map(|layout| (score(choice, &rect, l, w), turned, layout))
-                            })
-                            .min_by_key(|&(score, ..)| score)
-                            .map(|(_, turned, layout)| (t, rect, turned, layout))
-                    })?;
+                let opened = open.order.iter().copied().filter(|&t| left[t].is_none_or(|n| n > 0)).find_map(|t| {
+                    let rect = instance.inner(t);
+                    let root = Slot { node: usize::MAX, rect, series: None };
+                    spec.orientations()
+                        .filter(|&turned| instance.fits(t, spec.size(turned)))
+                        .filter_map(|turned| {
+                            let (l, w) = spec.size(turned);
+                            lay(root, &rect, l, w).map(|layout| (score(choice, &rect, l, w), turned, layout))
+                        })
+                        .min_by_key(|&(score, ..)| score)
+                        .map(|(_, turned, layout)| (t, rect, turned, layout))
+                });
+                let Some((stock, rect, turned, layout)) = opened else {
+                    if partial {
+                        continue;
+                    }
+                    return None;
+                };
                 if let Some(n) = &mut left[stock] {
                     *n -= 1;
                 }
@@ -933,21 +966,44 @@ pub(crate) fn solve(instance: &Instance<Guillotine>) -> Result<Solution<Guilloti
 /// The best solution of the solvers: the greedy over every order, choice and split; then, while
 /// above the cost bound, the value correction over sheets when the copies count, ruin and
 /// recreate from the best so far, a complete search emptying the last sheets, and a search over
-/// strips for fewer sheets.
+/// strips for fewer sheets. When the greedy leaves pieces out, the searches improve its solution
+/// of the pieces it places, then those left out are laid on the stock left (decision 0006).
 pub(crate) fn solve_with(instance: &Instance<Guillotine>, settings: &GuillotineSettings) -> Result<Solution<Guillotine>, PackingError> {
-    let mut best = best_greedy(instance)?;
+    let best = best_greedy(instance)?;
+    if instance.complete(&best) {
+        return Ok(improve(instance, settings, best));
+    }
+    let mut best = improve(&instance.reduced_to(&best), settings, best);
+    lay_left_out(instance, &mut best);
+    Ok(best)
+}
+
+/// The pieces `solution` leaves out laid on new sheets of the stock it leaves, each where it fits:
+/// after the searches, which may free a sheet.
+fn lay_left_out(instance: &Instance<Guillotine>, solution: &mut Solution<Guillotine>) {
+    let left = instance.left_out(solution);
+    let mut items: Vec<usize> = (0..instance.items.len()).filter(|&i| left[i] > 0).collect();
+    items.sort_by(|&a, &b| order_key(&instance.items[b], Order::Area).cmp(&order_key(&instance.items[a], Order::Area)).then(a.cmp(&b)));
+    let sequence: Vec<usize> = items.into_iter().flat_map(|i| std::iter::repeat_n(i, left[i] as usize)).collect();
+    let used: Vec<usize> = solution.bins.iter().map(|sheet| sheet.stock).collect();
+    let more = pack_what_fits(instance, &sequence, Choice::Area, Split::ShorterLeftover, &Opening::left_after(instance, &used));
+    solution.bins.extend(more.bins);
+}
+
+/// The searches from the greedy's solution `best`, which places every piece of `instance`.
+fn improve(instance: &Instance<Guillotine>, settings: &GuillotineSettings, mut best: Solution<Guillotine>) -> Solution<Guillotine> {
     let bound = cost_bound(instance);
     let done = |solution: &Solution<Guillotine>| instance.cost(solution) <= bound && instance.keep.is_none();
     // No piece, no sheet: nothing to improve, even with offcuts to keep.
     if best.bins.is_empty() || done(&best) {
-        return Ok(best);
+        return best;
     }
     if svc::worth_it(instance)
         && let Some(solution) = svc::sequential_value_correction(instance, settings, bound, &best)
     {
         best = solution;
         if done(&best) {
-            return Ok(best);
+            return best;
         }
     }
     // One sheet at the bound: nothing to deal between sheets, the polish lays it out.
@@ -965,7 +1021,7 @@ pub(crate) fn solve_with(instance: &Instance<Guillotine>, settings: &GuillotineS
             best = gathered;
         }
     }
-    Ok(best)
+    best
 }
 
 /// The least any solution costs: with one format alone, its cost times the fewest sheets; else the
@@ -1001,19 +1057,21 @@ fn fractional(instance: &Instance<Guillotine>, mut area: i128, left: &[Option<u6
     cost.min(Cost::MAX as i128) as Cost
 }
 
-/// The best solution of the greedy over every order, choice and split: the cheapest, then the one
-/// keeping most, then the least used on the last sheet (the largest offcut).
+/// The best solution of the greedy over every order, choice and split: the one placing the most
+/// area (decision 0006), then the cheapest, then the one keeping most, then the least used on the
+/// last sheet (the largest offcut).
 pub fn best_greedy(instance: &Instance<Guillotine>) -> Result<Solution<Guillotine>, PackingError> {
     instance.validate()?;
-    // (cost, kept value reversed, last sheet's area): the smaller the better.
-    type Key = (Cost, std::cmp::Reverse<i128>, i128);
+    // (area placed reversed, cost, kept value reversed, last sheet's area): the smaller the better.
+    type Key = (std::cmp::Reverse<i128>, Cost, std::cmp::Reverse<i128>, i128);
     let mut best: Option<(Key, Solution<Guillotine>)> = None;
     for order in ORDERS {
         for choice in CHOICES {
             for split in SPLITS {
                 let solution = greedy(instance, order, choice, split)?;
                 let last = solution.bins.last().map_or(0, |sheet| pieces_area(instance, &sheet.layout));
-                let key = (instance.cost(&solution), std::cmp::Reverse(instance.kept_value(&solution)), last);
+                let placed = solution.bins.iter().map(|sheet| pieces_area(instance, &sheet.layout)).sum();
+                let key = (std::cmp::Reverse(placed), instance.cost(&solution), std::cmp::Reverse(instance.kept_value(&solution)), last);
                 if best.as_ref().is_none_or(|b| key < b.0) {
                     best = Some((key, solution));
                 }
@@ -1028,7 +1086,8 @@ fn pieces_area(instance: &Instance<Guillotine>, sheet: &Cut) -> i128 {
     sheet.placements().iter().map(|p| instance.items[p.item].length as i128 * instance.items[p.item].width as i128).sum()
 }
 
-/// Checks `solution` cuts exactly the instance's pieces from its sheets: each sheet from a stock
+/// Checks `solution` cuts the instance's pieces from its sheets, as many as `crate::check_counts`
+/// asks: each sheet from a stock
 /// with a copy left, each tree's root the sheet within its trims, each split's parts side by side across it with the spacing between them, each
 /// piece exactly its rectangle and turned only if its item may be.
 pub(crate) fn check(instance: &Instance<Guillotine>, solution: &Solution<Guillotine>) -> Result<(), PackingError> {
@@ -1047,17 +1106,7 @@ pub(crate) fn check(instance: &Instance<Guillotine>, solution: &Solution<Guillot
         }
         check_cut(instance, cut, None, s, &mut placed)?;
     }
-    for (t, stock) in instance.stock.iter().enumerate() {
-        if stock.copies.is_some_and(|n| used[t] > u64::from(n)) {
-            return Err(PackingError::StockExceeded(t));
-        }
-    }
-    for (i, item) in instance.items.iter().enumerate() {
-        if placed[i] != u64::from(item.copies) {
-            return Err(PackingError::WrongCount { item: i, placed: placed[i], copies: u64::from(item.copies) });
-        }
-    }
-    Ok(())
+    crate::check_counts(instance, &placed, &used)
 }
 
 /// `series`: the way and stage of the series of cuts `cut` is a part of, `None` for a root.
@@ -1223,7 +1272,9 @@ mod tests {
         assert!(solution.bins[0].placements()[0].turned);
         check(&inst, &solution).unwrap();
         let grain = instance(100, 50, 0, &[(40, 90, 1, false)]);
-        assert_eq!(solve(&grain), Err(PackingError::ItemTooLarge(0)));
+        let solution = solve(&grain).unwrap();
+        assert!(solution.bins.is_empty());
+        assert_eq!(crate::unplaced(&grain, &solution), vec![crate::Unplaced { item: 0, copies: 1, reason: crate::Reason::TooLarge }]);
     }
 
     #[test]
@@ -1241,8 +1292,11 @@ mod tests {
         assert_eq!(solution.bins.len(), 1);
         check(&inst, &solution).unwrap();
         assert!(solution.bins[0].placements().iter().all(|p| p.x >= 5 && p.y == 5));
-        let too_long = Instance { margin: 5, ..instance(100, 50, 0, &[(91, 40, 1, false)]) };
-        assert_eq!(solve(&too_long), Err(PackingError::ItemTooLarge(0)));
+        let too_long = Instance { margin: 5, ..instance(100, 50, 0, &[(91, 40, 1, false), (40, 40, 1, false)]) };
+        let solution = solve(&too_long).unwrap();
+        check(&too_long, &solution).unwrap();
+        assert_eq!(solution.bins.len(), 1);
+        assert_eq!(crate::unplaced(&too_long, &solution).iter().map(|u| u.item).collect::<Vec<_>>(), vec![0]);
     }
 
     #[test]
@@ -1493,7 +1547,12 @@ mod tests {
     fn sheet_copies_are_counted() {
         let one = SheetStock { copies: Some(1), ..SheetStock::format(100, 100) };
         let inst = Instance { stock: vec![one], ..instance(100, 100, 0, &[(60, 60, 2, false)]) };
-        assert_eq!(solve(&inst), Err(PackingError::NotEnoughStock));
+        let solved = solve(&inst).unwrap();
+        check(&inst, &solved).unwrap();
+        assert_eq!(solved.bins.len(), 1);
+        assert_eq!(crate::unplaced(&inst, &solved), vec![crate::Unplaced { item: 0, copies: 1, reason: crate::Reason::OutOfStock }]);
+        // Left out while a sheet is left: not a solution.
+        assert_eq!(check(&inst, &solution(Vec::new())), Err(PackingError::WrongCount { item: 0, placed: 0, copies: 2 }));
         let free = Cut { x: 0, y: 0, length: 100, width: 100, content: Content::Offcut };
         let two = solution(vec![free.clone(), free]);
         let empty = Instance { items: Vec::new(), ..inst };
@@ -1526,6 +1585,39 @@ mod tests {
             check(&inst, &solution).unwrap();
             assert!(inst.cost(&solution) >= cost_bound(&inst));
         }
+    }
+
+    #[test]
+    fn random_short_stocks_leave_out_only_what_no_sheet_left_holds() {
+        let mut rng = crate::rng::Rng(23);
+        let (mut short, mut whole) = (0, 0);
+        for _ in 0..60 {
+            let stock: Vec<SheetStock> = (0..rng.range(1, 3))
+                .map(|_| SheetStock { copies: Some(rng.range(1, 4) as u32), ..SheetStock::format(rng.range(80, 200), rng.range(80, 200)) })
+                .collect();
+            let items: Vec<_> = (0..rng.range(1, 10))
+                .map(|_| (rng.range(10, 210), rng.range(10, 120), rng.range(1, 3) as u32, rng.range(0, 1) == 1))
+                .collect();
+            let inst = Instance {
+                stock,
+                rules: Guillotine { stages: [None, Some(2), Some(3)][rng.range(0, 2) as usize], ..Guillotine::default() },
+                keep: (rng.range(0, 1) == 1).then_some((0, 0)),
+                ..instance(100, 100, rng.range(0, 3), &items)
+            };
+            let solution = crate::solve_with(&inst, &quick()).unwrap();
+            check(&inst, &solution).unwrap();
+            let unplaced = crate::unplaced(&inst, &solution);
+            if unplaced.is_empty() {
+                whole += 1
+            } else {
+                short += 1
+            }
+            for u in unplaced {
+                let held = (0..inst.stock.len()).any(|t| Guillotine::holds(&inst, t, u.item));
+                assert_eq!(u.reason == crate::Reason::OutOfStock, held);
+            }
+        }
+        assert!(short > 20 && whole > 5, "{short} short, {whole} whole");
     }
 
     #[test]
