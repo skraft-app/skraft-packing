@@ -5,6 +5,7 @@
 //! each sheet's cut tree (decision 0002): the placements follow from it.
 
 mod last;
+mod order;
 mod polish;
 mod ruin;
 mod strips;
@@ -30,6 +31,22 @@ pub struct Guillotine {
     /// Off, the first cuts run the way set, unless a piece spans the whole sheet across them —
     /// no such cut could leave it whole (docs/model/packing.md#sheets).
     pub skip_first_stage: bool,
+    /// The order of the parts of each split, at every stage, once the solution is found.
+    pub order: StageOrder,
+}
+
+/// The order of the parts side by side at each stage of a sheet's tree (OpenCutList's « levels
+/// sorting »), the offcuts always last (docs/model/packing.md#sheets).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum StageOrder {
+    /// As the solver laid them.
+    #[default]
+    Solver,
+    /// The largest along the split first, then the densest.
+    Size,
+    /// The densest first (the pieces' area over the part's), then the largest.
+    Density,
 }
 
 impl Problem for Guillotine {
@@ -47,7 +64,9 @@ impl Problem for Guillotine {
     }
 
     fn solve_with(instance: &Instance<Guillotine>, settings: &GuillotineSettings) -> Result<Solution<Guillotine>, PackingError> {
-        solve_with(instance, settings)
+        let mut solution = solve_with(instance, settings)?;
+        order::order_stages(instance, &mut solution);
+        Ok(solution)
     }
 
     fn check(instance: &Instance<Guillotine>, solution: &Solution<Guillotine>) -> Result<(), PackingError> {
@@ -1105,7 +1124,7 @@ mod tests {
             stock: vec![SheetStock::format(length, width)],
             spacing,
             margin: 0,
-            rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false },
+            rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false, ..Guillotine::default() },
             keep: None,
             items: items.iter().map(|&(length, width, copies, rotate)| RectItem { length, width, copies, rotate }).collect(),
         }
@@ -1163,7 +1182,7 @@ mod tests {
                 stock,
                 spacing: 4,
                 margin: 10,
-                rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false },
+                rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false, ..Guillotine::default() },
                 keep,
                 items: Vec::new(),
             };

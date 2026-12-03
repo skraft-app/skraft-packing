@@ -517,7 +517,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     spacing: 0,
                     margin: 0,
                     // The best known values count a first stage without a cut.
-                    rules: Guillotine { stages, first_cuts: first, skip_first_stage: true },
+                    rules: Guillotine { stages, first_cuts: first, skip_first_stage: true, ..Guillotine::default() },
                     keep: None,
                     items: items
                         .iter()

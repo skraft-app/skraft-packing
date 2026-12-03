@@ -393,7 +393,7 @@ mod tests {
             stock: vec![SheetStock::format(100, 100)],
             spacing: 4,
             margin: 0,
-            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::AcrossWidth, skip_first_stage: false },
+            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::AcrossWidth, skip_first_stage: false, ..Guillotine::default() },
             keep: None,
             items: vec![
                 RectItem { length: 60, width: 60, copies: 1, rotate: false },
@@ -414,7 +414,7 @@ mod tests {
             stock: vec![SheetStock::format(100, 100)],
             spacing: 0,
             margin: 0,
-            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::Any, skip_first_stage: false },
+            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::Any, skip_first_stage: false, ..Guillotine::default() },
             keep: Some((0, 0)),
             items: vec![RectItem { length: 50, width: 50, copies: 3, rotate: false }; 2],
         };
@@ -454,6 +454,7 @@ mod tests {
                     stages: [Some(2), Some(3), None][round % 3],
                     first_cuts: [FirstCuts::Any, FirstCuts::AcrossLength, FirstCuts::AcrossWidth][round / 3 % 3],
                     skip_first_stage: false,
+                    ..Guillotine::default()
                 },
                 keep: None,
                 items,

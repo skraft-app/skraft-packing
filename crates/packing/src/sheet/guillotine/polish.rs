@@ -148,7 +148,7 @@ mod tests {
             stock: vec![SheetStock::format(25200, 18700)],
             spacing: 50,
             margin: 150,
-            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::Any, skip_first_stage: false },
+            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::Any, skip_first_stage: false, ..Guillotine::default() },
             keep: Some((0, 0)),
             items: vec![
                 RectItem { length: 15680, width: 5100, copies: 1, rotate: false },
