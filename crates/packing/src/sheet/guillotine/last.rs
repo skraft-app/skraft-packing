@@ -177,7 +177,8 @@ impl Search<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sheet::{Choice, FirstCuts, Opening, SheetItem, SheetStock, Split, check, cost_bound, pack};
+    use crate::sheet::guillotine::{Choice, FirstCuts, Opening, Split, check, cost_bound, pack};
+    use crate::sheet::{SheetItem, SheetStock};
 
     #[test]
     fn the_last_sheets_are_dealt_again_until_one_is_left() {

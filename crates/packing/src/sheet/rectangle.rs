@@ -1,7 +1,7 @@
 //! Parts laid freely on sheets, not cut through: a CNC router's or a laser's plan
 //! (docs/model/packing.md#free-placement, decision 0003).
 //!
-//! The sheets, the items and the placements are the guillotine's (`sheet`); a plan is each
+//! The sheets, the items and the placements are every rectangle's (`sheet`); a plan is each
 //! sheet's placements, no cut tree. Two pieces are at least the spacing apart along `x` or
 //! along `y`, every piece at least the margin from the sheet's edges — what OpenCutList gives
 //! PackingSolver as `fake_spacing` and `fake_trimming`.
@@ -10,7 +10,8 @@
 //! are the free ones on all but about 2 % of the literature's instances (decision 0003). Which
 //! search would lay parts freely is left to the decision shared with the nesting.
 
-use crate::sheet::{self, FirstCuts, Placement, SheetInstance, SheetItem, SheetSettings, SheetStock};
+use super::guillotine::{self, FirstCuts, SheetInstance, SheetSettings};
+use super::{Placement, SheetItem, SheetStock};
 use crate::{Cost, Length, PackingError};
 
 /// Parts to lay on sheets taken from the stock.
@@ -70,19 +71,19 @@ pub fn solve(instance: &RectangleInstance) -> Result<RectanglePlan, PackingError
 
 /// `solve` with the guillotine solver's settings.
 pub fn solve_with(instance: &RectangleInstance, settings: &SheetSettings) -> Result<RectanglePlan, PackingError> {
-    let plan = sheet::solve_with(&instance.guillotine(), settings)?;
+    let plan = guillotine::solve_with(&instance.guillotine(), settings)?;
     Ok(RectanglePlan { sheets: plan.sheets.iter().map(|s| RectangleSheet { stock: s.stock, placements: s.placements() }).collect() })
 }
 
 /// The fewest sheets of one format any plan takes: the guillotine's bounds, none of which
 /// assumes the guillotine (docs/model/packing.md#free-placement).
 pub fn lower_bound(instance: &RectangleInstance) -> u64 {
-    sheet::lower_bound(&instance.guillotine())
+    guillotine::lower_bound(&instance.guillotine())
 }
 
-/// The least any plan costs, as `sheet::cost_bound`.
+/// The least any plan costs, as `guillotine::cost_bound`.
 pub fn cost_bound(instance: &RectangleInstance) -> Cost {
-    sheet::cost_bound(&instance.guillotine())
+    guillotine::cost_bound(&instance.guillotine())
 }
 
 /// Checks `plan` lays exactly the instance's pieces on its sheets: each sheet from a stock with
@@ -154,7 +155,7 @@ mod tests {
         let inst = instance(3, 5, &[(40, 20, 3), (25, 15, 4), (60, 30, 1)]);
         let plan = solve(&inst).unwrap();
         check(&inst, &plan).unwrap();
-        let guillotine = sheet::solve(&inst.guillotine()).unwrap();
+        let guillotine = guillotine::solve(&inst.guillotine()).unwrap();
         assert_eq!(inst.cost(&plan), inst.guillotine().cost(&guillotine));
         assert!(plan.sheets.len() as u64 >= lower_bound(&inst));
     }

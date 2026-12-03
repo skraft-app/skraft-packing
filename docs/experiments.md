@@ -28,7 +28,7 @@ What is left to do, with where it stands; an entry below says how it came to sta
   `jagua-rs` / Sparrow), is 0004's, to decide by measure on nesting cut lists harvested from
   OpenCutList as `irregular`. « Imbriqué » in Skraft also needs the parts' outlines from it. The
   largest open work.
-- **Dense sheets**: the search over strips (`sheet/strips.rs`) takes one sheet fewer where it
+- **Dense sheets**: the search over strips (`sheet/guillotine/strips.rs`) takes one sheet fewer where it
   can; one real cut list of 210 still takes one too many (92 % full in OpenCutList's plan). At as
   many sheets, the waste is gathered on the last one, but the largest offcut is still smaller
   than OpenCutList's on 55 of 210 real lists (larger on 24, seed 1). The search has not been

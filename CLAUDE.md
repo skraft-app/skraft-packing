@@ -22,10 +22,11 @@ what was tried: [docs/experiments.md](docs/experiments.md); why our own solver:
 ## Skraft depends on it
 
 Skraft takes the crate `skraft-packing` by a git dependency pinned to a commit. Its public API
-(`linear`, `sheet`: instances, settings, `solve`, plans and cut trees, `cuts`, `offcuts`,
-`check`, the bounds) changes only with Skraft in mind: a breaking change says so in its commit,
-and Skraft moves its pin in the same breath. Prices and standard sizes are the material's, in
-Skraft's model (its decision 0064): here, a stock has one integer cost, nothing more.
+(`linear`, `sheet` and its `guillotine` and `rectangle`: instances, settings, `solve`, plans and cut
+trees, `cuts`, `offcuts`, `check`, the bounds) changes only with Skraft in mind: a breaking change
+says so in its commit, and Skraft moves its pin in the same breath. Prices and standard sizes are
+the material's, in Skraft's model (its decision 0064): here, a stock has one integer cost, nothing
+more.
 
 **Its version is its own**, never aligned with Skraft's: semver from `0.0.1`. While the API is
 explored and not yet made public, it stays at `0.0.x`, the patch going up when the public API

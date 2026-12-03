@@ -30,8 +30,9 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings, LinearStock};
-use skraft_packing::rectangle::{self, RectangleInstance};
-use skraft_packing::sheet::{self, FirstCuts, SheetInstance, SheetItem, SheetSettings, SheetStock};
+use skraft_packing::sheet::guillotine::{self, FirstCuts, SheetInstance, SheetSettings};
+use skraft_packing::sheet::rectangle::{self, RectangleInstance};
+use skraft_packing::sheet::{SheetItem, SheetStock};
 
 /// A set of instances: a folder of PackingSolver's data, or a list of them with their best
 /// known values.
@@ -515,13 +516,13 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                         .collect::<Result<_, String>>()?,
                 };
                 let start = Instant::now();
-                let plan = sheet::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
+                let plan = guillotine::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
-                sheet::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
+                guillotine::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
                 if costed {
-                    Run { instance, best_known, bound: sheet::cost_bound(&inst) as u64, ours: inst.cost(&plan) as u64, millis, costed }
+                    Run { instance, best_known, bound: guillotine::cost_bound(&inst) as u64, ours: inst.cost(&plan) as u64, millis, costed }
                 } else {
-                    Run { instance, best_known, bound: sheet::lower_bound(&inst), ours: plan.sheets.len() as u64, millis, costed }
+                    Run { instance, best_known, bound: guillotine::lower_bound(&inst), ours: plan.sheets.len() as u64, millis, costed }
                 }
             }
         };

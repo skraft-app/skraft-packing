@@ -381,7 +381,8 @@ fn layouts(kinds: &[Kind], k: Length, steps: &[Step], mut last: u32) -> Vec<Layo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sheet::{Choice, Opening, SheetItem, SheetStock, Split, check, pack};
+    use crate::sheet::guillotine::{Choice, Opening, Split, check, pack};
+    use crate::sheet::{SheetItem, SheetStock};
 
     #[test]
     fn strips_of_stacks_fill_a_sheet() {

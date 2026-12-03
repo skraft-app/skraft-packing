@@ -825,7 +825,8 @@ fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sheet::{SheetItem, SheetStock, check};
+    use crate::sheet::guillotine::check;
+    use crate::sheet::{SheetItem, SheetStock};
 
     #[test]
     fn a_pile_is_topped_up_with_narrower_pieces() {

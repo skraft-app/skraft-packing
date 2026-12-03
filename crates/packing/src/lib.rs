@@ -1,5 +1,5 @@
-//! Cutting plans: lengths cut from bars (`linear`), parts cut from sheets by guillotine cuts
-//! (`sheet`), parts laid freely on sheets (`rectangle`). Each problem has its instance, its
+//! Cutting plans: lengths cut from bars (`linear`), parts on sheets (`sheet`), cut by guillotine
+//! cuts (`sheet::guillotine`) or laid freely (`sheet::rectangle`). Each problem has its instance, its
 //! plan, a lower bound on the number of bars or sheets, a checker and a solver. No document,
 //! no GPU, no clock: the same code runs natively and in a web worker (docs/model/packing.md).
 //!
@@ -9,7 +9,6 @@
 mod knapsack;
 pub mod linear;
 mod power;
-pub mod rectangle;
 pub mod sheet;
 
 /// A length, in the caller's unit.

@@ -1,6 +1,6 @@
 ---
 status: under way
-code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/ruin.rs, crates/packing/src/sheet/svc.rs, crates/packing/src/sheet/last.rs, crates/packing/src/sheet/polish.rs, crates/packing/src/sheet/strips.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/bound.rs, crates/packing/src/rectangle.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
+code: [crates/packing/src/lib.rs, crates/packing/src/linear.rs, crates/packing/src/linear/group.rs, crates/packing/src/linear/stock.rs, crates/packing/src/linear/svc.rs, crates/packing/src/linear/local.rs, crates/packing/src/linear/triplets.rs, crates/packing/src/sheet.rs, crates/packing/src/sheet/guillotine.rs, crates/packing/src/sheet/guillotine/ruin.rs, crates/packing/src/sheet/guillotine/svc.rs, crates/packing/src/sheet/guillotine/last.rs, crates/packing/src/sheet/guillotine/polish.rs, crates/packing/src/sheet/guillotine/strips.rs, crates/packing/src/knapsack.rs, crates/packing/src/sheet/guillotine/bound.rs, crates/packing/src/sheet/rectangle.rs, apps/packing-bench/src/main.rs, apps/packing-bench/src/ocl.rs, scripts/packing-data.sh, scripts/packing-ocl.sh]
 ---
 
 # Cutting plans
@@ -108,7 +108,14 @@ never reads the document.
 
 ### Sheets
 
-`sheet`: `SheetInstance` (the stock, each sheet's length along `x` and width along `y`; the
+`sheet` holds what the problems on sheets share ([0005](../decisions/0005-one-instance-for-every-problem.md)):
+the stock (`SheetStock`), the rectangles wanted (`SheetItem`) and their placements
+(`Placement`). Each problem is a module of its own: cut by guillotine cuts
+(`sheet::guillotine`, below), laid freely (`sheet::rectangle`, [free placement](#free-placement)).
+**Why**: the stock first, a bar or a sheet, then the way the parts are laid, as PackingSolver's
+and Skraft's problem types.
+
+`sheet::guillotine`: `SheetInstance` (the stock, each sheet's length along `x` and width along `y`; the
 spacing, the margin, the stages, the items) and `SheetPlan` (each sheet's stock and cut tree). An item may be turned a quarter turn only when `rotate` allows it,
 which is how the grain is respected.
 
@@ -156,7 +163,7 @@ which is how the grain is respected.
   1. **The best greedy** (`best_greedy`): the greedy with every combination of the 6 orders,
      3 choices and 6 splits (108 runs), each downsized. It keeps the cheapest plan, then the one
      keeping most, then the one that uses the least of its last sheet.
-  2. **Sequential value correction over sheets** (`sheet/svc.rs`), when the copies count: at
+  2. **Sequential value correction over sheets** (`sheet/guillotine/svc.rs`), when the copies count: at
      least two pieces per kind on average (a kind: pieces of one size and grain). It is the
      bars' method with sheet patterns, for cut lists of few kinds and many pieces, where
      hundreds of sheets repeat a few layouts. A pattern is one sheet cut into strips across it
@@ -185,7 +192,7 @@ which is how the grain is respected.
      cannot beat the best plan is given up (`fractional`). Settings: `svc_passes` (50),
      `svc_budget` (20 million knapsack nodes).
   3. **Ruin and recreate** (after Schrimpf et al. and Christiaens and Vanden Berghe,
-     `sheet/ruin.rs`). Each sheet keeps its pieces, and the greedy says whether it takes one
+     `sheet/guillotine/ruin.rs`). Each sheet keeps its pieces, and the greedy says whether it takes one
      more: it lays out its pieces and the new one under its 2 orders, 3 choices and 4 splits in
      turn, until one fits them all. A solve remembers the pieces and stocks that failed
      (`Failed`), the last sheets' search included: asked again, they fail at once, counting the
@@ -197,7 +204,7 @@ which is how the grain is respected.
      attempt is downsized. An attempt is kept when it costs no more and leaves its least filled
      sheet no fuller. The waste gathers on one sheet until that
      sheet is freed. The best plan is the cheapest, then the one keeping most.
-  4. **The last sheets dealt again** (`sheet/last.rs`), with one format: the `m` least filled
+  4. **The last sheets dealt again** (`sheet/guillotine/last.rs`), with one format: the `m` least filled
      sheets' pieces (m from 2 to 6, when their area fits) dealt to `m − 1` sheets by a
      depth-first search, largest first, each sheet laid out by the greedy as in the ruin and
      recreate; pieces of a kind go to sheets in order, and empty sheets are alike. When the
@@ -208,7 +215,7 @@ which is how the grain is respected.
      emptiest sheets dealt the right way. Its limit is which sheets it deals, not how a sheet
      is laid out: a budget ten times larger, shuffled orders in the layouts, or an exact
      search for the sheets the greedy fails, freed next to nothing more.
-  5. **A search over strips** (`sheet/strips.rs`, after PackingSolver's tree search), with one
+  5. **A search over strips** (`sheet/guillotine/strips.rs`, after PackingSolver's tree search), with one
      format, while the plan is above the bound: every piece laid again on one sheet fewer,
      again while that succeeds. Pieces are laid one by one, sheet after sheet: piled on the
      current stack (from three stages, the widest first, then by kind), or beginning a stack,
@@ -230,7 +237,7 @@ which is how the grain is respected.
      pieces left share one table, and the twins are found by a quick hash. **Why**: sorting
      the children, hashing and allocating took most of the search's time, and the children,
      each with its front, most of its memory: there are many more than nodes.
-  6. **The offcuts polished** (`sheet/polish.rs`), with offcuts to keep: each sheet's pieces
+  6. **The offcuts polished** (`sheet/guillotine/polish.rs`), with offcuts to keep: each sheet's pieces
      laid out again under the greedy's 108 settings, and squeezed into the shortest band of the
      sheet along its length, then its width (by bisection, the band's first cuts its way), the
      rest one offcut from edge to edge; also by the value correction's strips and stacks
@@ -267,7 +274,7 @@ which is how the grain is respected.
   lower bound searches until one of these limits. **Why** fewer attempts at the bound: on the
   real cut lists, the search then only improves the offcuts, the polish does it better, and
   the attempts took most of the time (mean 221 → 73 ms, the same offcuts and cuts).
-- **Lower bound** on the sheets (`sheet/bound.rs`): the best of four classic bounds, all in
+- **Lower bound** on the sheets (`sheet/guillotine/bound.rs`): the best of four classic bounds, all in
   integers, on the smallest sheet every stock fits in. Each is valid with the spacing, every size
   grown by it, the sheet's too. A piece that may turn counts in
   a class only if it belongs there either way.
@@ -287,7 +294,7 @@ which is how the grain is respected.
 
 ### Free placement
 
-`rectangle` ([0003](../decisions/0003-rectangle-guillotine-plans-first.md)): parts laid freely
+`sheet::rectangle` ([0003](../decisions/0003-rectangle-guillotine-plans-first.md)): parts laid freely
 on sheets and not cut through, as a CNC router or a laser does. `RectangleInstance` has the
 sheets' stock, a spacing, a margin, the offcuts to keep and the items (`SheetStock`,
 `SheetItem`); `RectanglePlan` is each sheet's stock and its placements (`Placement`), no cut
@@ -307,7 +314,7 @@ by the spacing).
 
 `linear::check` accepts a plan only if it cuts each item exactly as many times as its copies,
 every piece within the bar's margins, with at least the spacing between pieces, and uses no more
-copies of a stock than there are. `sheet::check` checks the copies too, then the tree:
+copies of a stock than there are. `guillotine::check` checks the copies too, then the tree:
 - each root is its stock's sheet within its trims;
 - each split's parts start at the rectangle's start, follow one another with at least the spacing
   between them, end within it, and span it the other way;

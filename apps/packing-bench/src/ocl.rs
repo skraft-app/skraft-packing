@@ -23,8 +23,9 @@ use std::time::Instant;
 
 use serde_json::Value;
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearStock};
-use skraft_packing::rectangle::{self, RectangleInstance};
-use skraft_packing::sheet::{self, FirstCuts, SheetInstance, SheetItem, SheetStock};
+use skraft_packing::sheet::guillotine::{self, FirstCuts, SheetInstance};
+use skraft_packing::sheet::rectangle::{self, RectangleInstance};
+use skraft_packing::sheet::{SheetItem, SheetStock};
 use skraft_packing::{Cost, Length};
 
 use crate::{Options, Run};
@@ -159,9 +160,9 @@ fn print_workshop(rows: &[(String, Workshop, Workshop)], path: &Path) {
 }
 
 /// Our plan's workshop figures, lengths in the instance's units (`per_mm` of them a millimetre).
-fn ours(instance: &SheetInstance, plan: &sheet::SheetPlan, per_mm: f64) -> Workshop {
-    let cuts: Vec<sheet::SawCut> = plan.sheets.iter().flat_map(|s| s.cut.cuts()).collect();
-    let offcuts = sheet::offcuts(instance, plan);
+fn ours(instance: &SheetInstance, plan: &guillotine::SheetPlan, per_mm: f64) -> Workshop {
+    let cuts: Vec<guillotine::SawCut> = plan.sheets.iter().flat_map(|s| s.cut.cuts()).collect();
+    let offcuts = guillotine::offcuts(instance, plan);
     let mut by_stage = [0u64; 4];
     for cut in &cuts {
         by_stage[(cut.stage as usize).clamp(1, 4) - 1] += 1;
@@ -289,14 +290,14 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
     };
     let costs: Vec<Cost> = inst.stock.iter().map(|s| s.cost()).collect();
     let start = Instant::now();
-    let plan = sheet::solve_with(&inst, &options.sheet).map_err(|e| format!("{name}: {e:?}"))?;
+    let plan = guillotine::solve_with(&inst, &options.sheet).map_err(|e| format!("{name}: {e:?}"))?;
     let millis = start.elapsed().as_secs_f64() * 1e3;
-    sheet::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
+    guillotine::check(&inst, &plan).map_err(|e| format!("{name}: plan not valid, {e:?}"))?;
     let compared = theirs(json).map(|t| (ours(&inst, &plan, units.0 / 25.4), t));
     let run = Run {
         instance: name.to_owned(),
         best_known: Some(ocl_cost(json, &costs).map_err(|e| format!("{name}: {e}"))?),
-        bound: sheet::cost_bound(&inst) as u64,
+        bound: guillotine::cost_bound(&inst) as u64,
         ours: inst.cost(&plan) as u64,
         millis,
         costed: true,
