@@ -382,7 +382,7 @@ fn layouts(kinds: &[Kind], k: Length, steps: &[Step], mut last: u32) -> Vec<Layo
 mod tests {
     use super::*;
     use crate::sheet::guillotine::{Choice, Opening, Split, check, pack};
-    use crate::sheet::{SheetItem, SheetStock};
+    use crate::sheet::{RectItem, SheetStock};
 
     #[test]
     fn strips_of_stacks_fill_a_sheet() {
@@ -397,9 +397,9 @@ mod tests {
             skip_first_stage: false,
             keep: None,
             items: vec![
-                SheetItem { length: 60, width: 60, copies: 1, rotate: false },
-                SheetItem { length: 36, width: 28, copies: 2, rotate: false },
-                SheetItem { length: 100, width: 36, copies: 1, rotate: false },
+                RectItem { length: 60, width: 60, copies: 1, rotate: false },
+                RectItem { length: 36, width: 28, copies: 2, rotate: false },
+                RectItem { length: 100, width: 36, copies: 1, rotate: false },
             ],
         };
         let plan = on_sheets(&instance, 1, 100_000).expect("one sheet holds them");
@@ -419,7 +419,7 @@ mod tests {
             first_cuts: FirstCuts::Any,
             skip_first_stage: false,
             keep: Some((0, 0)),
-            items: vec![SheetItem { length: 50, width: 50, copies: 3, rotate: false }; 2],
+            items: vec![RectItem { length: 50, width: 50, copies: 3, rotate: false }; 2],
         };
         let three = |item| {
             let open = Opening::only(&instance, 0);
@@ -442,7 +442,7 @@ mod tests {
         for round in 0..200 {
             let (length, width, margin) = (rng.range(40, 100), rng.range(40, 100), rng.range(0, 3));
             let items = (0..rng.range(1, 8))
-                .map(|_| SheetItem {
+                .map(|_| RectItem {
                     length: rng.range(1, length - 2 * margin),
                     width: rng.range(1, width - 2 * margin),
                     copies: rng.range(1, 3) as u32,

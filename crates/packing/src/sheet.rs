@@ -38,7 +38,7 @@ impl SheetStock {
 
 /// A rectangle wanted, `copies` times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SheetItem {
+pub struct RectItem {
     pub length: Length,
     pub width: Length,
     pub copies: u32,
@@ -46,7 +46,7 @@ pub struct SheetItem {
     pub rotate: bool,
 }
 
-impl SheetItem {
+impl RectItem {
     /// Its sizes along `x` and `y`, turned or not.
     pub fn size(&self, turned: bool) -> (Length, Length) {
         if turned { (self.width, self.length) } else { (self.length, self.width) }

@@ -178,7 +178,7 @@ impl Search<'_> {
 mod tests {
     use super::*;
     use crate::sheet::guillotine::{Choice, FirstCuts, Opening, Split, check, cost_bound, pack};
-    use crate::sheet::{SheetItem, SheetStock};
+    use crate::sheet::{RectItem, SheetStock};
 
     #[test]
     fn the_last_sheets_are_dealt_again_until_one_is_left() {
@@ -191,7 +191,7 @@ mod tests {
             first_cuts: FirstCuts::Any,
             skip_first_stage: false,
             keep: None,
-            items: vec![SheetItem { length: 5, width: 5, copies: 4, rotate: false }],
+            items: vec![RectItem { length: 5, width: 5, copies: 4, rotate: false }],
         };
         let one =
             || pack(&instance, &[0], Choice::Area, Split::ShorterLeftover, &Opening::only(&instance, 0)).expect("a sheet").sheets.remove(0);

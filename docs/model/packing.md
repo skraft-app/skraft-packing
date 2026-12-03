@@ -109,7 +109,7 @@ never reads the document.
 ### Sheets
 
 `sheet` holds what the problems on sheets share ([0005](../decisions/0005-one-instance-for-every-problem.md)):
-the stock (`SheetStock`), the rectangles wanted (`SheetItem`) and their placements
+the stock (`SheetStock`), the rectangles wanted (`RectItem`) and their placements
 (`Placement`). Each problem is a module of its own: cut by guillotine cuts
 (`sheet::guillotine`, below), laid freely (`sheet::rectangle`, [free placement](#free-placement)).
 **Why**: the stock first, a bar or a sheet, then the way the parts are laid, as PackingSolver's
@@ -297,7 +297,7 @@ which is how the grain is respected.
 `sheet::rectangle` ([0003](../decisions/0003-rectangle-guillotine-plans-first.md)): parts laid freely
 on sheets and not cut through, as a CNC router or a laser does. `RectangleInstance` has the
 sheets' stock, a spacing, a margin, the offcuts to keep and the items (`SheetStock`,
-`SheetItem`); `RectanglePlan` is each sheet's stock and its placements (`Placement`), no cut
+`RectItem`); `RectanglePlan` is each sheet's stock and its placements (`Placement`), no cut
 tree. Two pieces are at least the spacing apart along `x` or along `y`, every piece at least
 the margin from the sheet's edges: what OpenCutList gives PackingSolver as `fake_spacing` and
 `fake_trimming` (each part grown by the spacing, the sheet shrunk by twice the margin and grown

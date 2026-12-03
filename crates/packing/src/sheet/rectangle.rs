@@ -11,7 +11,7 @@
 //! search would lay parts freely is left to the decision shared with the nesting.
 
 use super::guillotine::{self, FirstCuts, SheetInstance, SheetSettings};
-use super::{Placement, SheetItem, SheetStock};
+use super::{Placement, RectItem, SheetStock};
 use crate::{Cost, Length, PackingError};
 
 /// Parts to lay on sheets taken from the stock.
@@ -26,7 +26,7 @@ pub struct RectangleInstance {
     /// The smallest offcut worth keeping, as `SheetInstance::keep`: handed to the guillotine
     /// solver, which prefers the plan keeping the largest.
     pub keep: Option<(Length, Length)>,
-    pub items: Vec<SheetItem>,
+    pub items: Vec<RectItem>,
 }
 
 /// The sheets used, each its pieces.
@@ -141,7 +141,7 @@ mod tests {
             spacing,
             margin,
             keep: None,
-            items: items.iter().map(|&(length, width, copies)| SheetItem { length, width, copies, rotate: false }).collect(),
+            items: items.iter().map(|&(length, width, copies)| RectItem { length, width, copies, rotate: false }).collect(),
         }
     }
 
@@ -179,7 +179,7 @@ mod tests {
             spacing: 0,
             margin: 0,
             keep: None,
-            items: vec![SheetItem { length: 30, width: 10, copies: 4, rotate: true }],
+            items: vec![RectItem { length: 30, width: 10, copies: 4, rotate: true }],
         };
         let at = |x, y, turned| Placement { item: 0, x, y, turned };
         let plan = RectanglePlan {

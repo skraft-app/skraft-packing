@@ -32,7 +32,7 @@ use std::time::Instant;
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings, LinearStock};
 use skraft_packing::sheet::guillotine::{self, FirstCuts, SheetInstance, SheetSettings};
 use skraft_packing::sheet::rectangle::{self, RectangleInstance};
-use skraft_packing::sheet::{SheetItem, SheetStock};
+use skraft_packing::sheet::{RectItem, SheetStock};
 
 /// A set of instances: a folder of PackingSolver's data, or a list of them with their best
 /// known values.
@@ -466,7 +466,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     items: items
                         .iter()
                         .map(|row| {
-                            Ok(SheetItem {
+                            Ok(RectItem {
                                 length: field(row, "WIDTH", &instance)?,
                                 width: field(row, "HEIGHT", &instance)?,
                                 copies: copies(row),
@@ -506,7 +506,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     items: items
                         .iter()
                         .map(|row| {
-                            Ok(SheetItem {
+                            Ok(RectItem {
                                 length: field(row, "WIDTH", &instance)?,
                                 width: field(row, "HEIGHT", &instance)?,
                                 copies: copies(row),

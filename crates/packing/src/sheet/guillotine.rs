@@ -1,7 +1,7 @@
 //! Parts cut from sheets by guillotine cuts — each cut straight across the piece it splits, as
 //! a panel saw does (docs/model/packing.md#sheets).
 //!
-//! A part may be turned a quarter turn when its grain allows it (`SheetItem::rotate`). A plan is
+//! A part may be turned a quarter turn when its grain allows it (`RectItem::rotate`). A plan is
 //! each sheet's cut tree (decision 0002): the placements follow from it.
 
 mod bound;
@@ -13,7 +13,7 @@ mod svc;
 
 use std::collections::HashSet;
 
-use super::{Placement, SheetItem, SheetStock};
+use super::{Placement, RectItem, SheetStock};
 use crate::hash::QuickHash;
 use crate::{Cost, Length, PackingError};
 
@@ -42,7 +42,7 @@ pub struct SheetInstance {
     /// keeps every offcut, `Some((0, 0))`, so that the largest is made as large as can be;
     /// `None` counts the sheets alone, as the literature does.
     pub keep: Option<(Length, Length)>,
-    pub items: Vec<SheetItem>,
+    pub items: Vec<RectItem>,
 }
 
 /// Which way the first stage's cuts run (decision 0002). « Across » a side means severing it: the
@@ -796,7 +796,7 @@ fn score(choice: Choice, rect: &Rect, l: Length, w: Length) -> (Length, Length) 
 }
 
 /// An item's size by `order`: the larger first.
-pub(crate) fn order_key(item: &SheetItem, order: Order) -> (i128, i128) {
+pub(crate) fn order_key(item: &RectItem, order: Order) -> (i128, i128) {
     let (l, w) = (item.length as i128, item.width as i128);
     match order {
         Order::Area => (l * w, l.max(w)),
@@ -1092,7 +1092,7 @@ mod tests {
             first_cuts: FirstCuts::Any,
             skip_first_stage: false,
             keep: None,
-            items: items.iter().map(|&(length, width, copies, rotate)| SheetItem { length, width, copies, rotate }).collect(),
+            items: items.iter().map(|&(length, width, copies, rotate)| RectItem { length, width, copies, rotate }).collect(),
         }
     }
 

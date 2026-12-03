@@ -229,7 +229,7 @@ fn dual_feasible(kinds: &[Kind], length: Length, width: Length) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{SheetInstance, SheetItem};
+    use super::super::{RectItem, SheetInstance};
 
     fn instance(length: i64, width: i64, spacing: i64, items: &[(i64, i64, u32, bool)]) -> SheetInstance {
         SheetInstance {
@@ -240,7 +240,7 @@ mod tests {
             first_cuts: super::super::FirstCuts::Any,
             skip_first_stage: false,
             keep: None,
-            items: items.iter().map(|&(length, width, copies, rotate)| SheetItem { length, width, copies, rotate }).collect(),
+            items: items.iter().map(|&(length, width, copies, rotate)| RectItem { length, width, copies, rotate }).collect(),
         }
     }
 

@@ -148,8 +148,8 @@ mod tests {
             skip_first_stage: false,
             keep: Some((0, 0)),
             items: vec![
-                SheetItem { length: 15680, width: 5100, copies: 1, rotate: false },
-                SheetItem { length: 15350, width: 5100, copies: 2, rotate: false },
+                RectItem { length: 15680, width: 5100, copies: 1, rotate: false },
+                RectItem { length: 15350, width: 5100, copies: 2, rotate: false },
             ],
         };
         let plan = solve(&inst).unwrap();

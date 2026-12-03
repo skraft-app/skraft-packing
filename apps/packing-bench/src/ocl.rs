@@ -25,7 +25,7 @@ use serde_json::Value;
 use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearStock};
 use skraft_packing::sheet::guillotine::{self, FirstCuts, SheetInstance};
 use skraft_packing::sheet::rectangle::{self, RectangleInstance};
-use skraft_packing::sheet::{SheetItem, SheetStock};
+use skraft_packing::sheet::{RectItem, SheetStock};
 use skraft_packing::{Cost, Length};
 
 use crate::{Options, Run};
@@ -259,7 +259,7 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
         .as_array()
         .ok_or_else(|| format!("{name}: no item types"))?
         .iter()
-        .map(|i| SheetItem {
+        .map(|i| RectItem {
             length: units.length(&i["width"]),
             width: units.length(&i["height"]),
             copies: i["copies"].as_u64().unwrap_or(1) as u32,
@@ -268,7 +268,7 @@ fn run_sheets(name: &str, json: &Value, options: &Options) -> Result<(Run, Optio
         .collect();
     let (items, out) = placeable(
         items,
-        |item: &SheetItem| {
+        |item: &RectItem| {
             stock.iter().any(|s| {
                 let (l, w) = (s.length - 2 * margin, s.width - 2 * margin);
                 (item.length <= l && item.width <= w) || (item.rotate && item.width <= l && item.length <= w)
@@ -325,7 +325,7 @@ fn run_rectangle(name: &str, json: &Value, options: &Options) -> Result<Run, Str
         .as_array()
         .ok_or_else(|| format!("{name}: no item types"))?
         .iter()
-        .map(|i| SheetItem {
+        .map(|i| RectItem {
             length: units.length(&i["width"]),
             width: units.length(&i["height"]),
             copies: i["copies"].as_u64().unwrap_or(1) as u32,
@@ -334,7 +334,7 @@ fn run_rectangle(name: &str, json: &Value, options: &Options) -> Result<Run, Str
         .collect();
     let (items, out) = placeable(
         items,
-        |item: &SheetItem| {
+        |item: &RectItem| {
             stock.iter().any(|s| {
                 let (l, w) = (s.length - 2 * margin, s.width - 2 * margin);
                 (item.length <= l && item.width <= w) || (item.rotate && item.width <= l && item.length <= w)

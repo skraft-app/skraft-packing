@@ -826,7 +826,7 @@ fn build(
 mod tests {
     use super::*;
     use crate::sheet::guillotine::check;
-    use crate::sheet::{SheetItem, SheetStock};
+    use crate::sheet::{RectItem, SheetStock};
 
     #[test]
     fn a_pile_is_topped_up_with_narrower_pieces() {
@@ -841,7 +841,7 @@ mod tests {
             first_cuts: FirstCuts::AcrossWidth,
             skip_first_stage: false,
             keep: None,
-            items: [(5, 6), (4, 3), (5, 10)].map(|(length, width)| SheetItem { length, width, copies: 1, rotate: false }).to_vec(),
+            items: [(5, 6), (4, 3), (5, 10)].map(|(length, width)| RectItem { length, width, copies: 1, rotate: false }).to_vec(),
         };
         let kinds = kinds(&instance);
         let values: Vec<f64> = kinds.iter().map(Kind::area).collect();
@@ -868,7 +868,7 @@ mod tests {
             skip_first_stage: false,
             keep: None,
             items: [(6, 4, 1), (3, 7, 1), (3, 3, 2)]
-                .map(|(length, width, copies)| SheetItem { length, width, copies, rotate: false })
+                .map(|(length, width, copies)| RectItem { length, width, copies, rotate: false })
                 .to_vec(),
         };
         let kinds = kinds(&instance);
@@ -894,7 +894,7 @@ mod tests {
             first_cuts: FirstCuts::Any,
             skip_first_stage: false,
             keep: None,
-            items: vec![SheetItem { length: 477, width: 378, copies: 10, rotate: true }],
+            items: vec![RectItem { length: 477, width: 378, copies: 10, rotate: true }],
         };
         let cut = shelves(&instance, 0, &[0; 10]).expect("they fit");
         assert_eq!(check(&instance, &SheetPlan { sheets: vec![Sheet { stock: 0, cut: cut.clone() }] }), Ok(()));
