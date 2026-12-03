@@ -1,4 +1,4 @@
-//! Triplets filling bars exactly: when a plan at the lower bound must fill every bar to the
+//! Triplets filling bars exactly: when a solution at the lower bound must fill every bar to the
 //! unit, three pieces each, a depth-first search builds it one bar at a time — the exact cover
 //! of the pieces by triplets (docs/model/packing.md#lengths).
 //!
@@ -14,7 +14,7 @@ use crate::rng::Rng;
 /// How much the order of a piece's pairs is shaken, against one completion more or less (16).
 const SHAKE: i64 = 16;
 
-/// The bars of a plan of triplets that fills each exactly, if the pieces call for one and the
+/// The bars of a solution of triplets that fills each exactly, if the pieces call for one and the
 /// search finds it within `budget` groups looked at, restarting every `nodes` nodes; `None`
 /// otherwise — which proves nothing.
 pub(super) fn perfect(groups: &[Group], stocks: &Stocks, budget: u64, nodes: u32, seed: u64) -> Option<Bars> {
@@ -38,7 +38,7 @@ pub(super) fn perfect(groups: &[Group], stocks: &Stocks, budget: u64, nodes: u32
         };
         match search.dfs(pieces / 3, &mut rng) {
             Outcome::Found => return Some(search.bars.iter().map(|&t| Bar { stock: 0, groups: t.to_vec() }).collect()),
-            // The whole tree seen: no plan of triplets, whatever the order.
+            // The whole tree seen: no solution of triplets, whatever the order.
             Outcome::None => return None,
             Outcome::CutOff => spent += search.work.max(1),
         }

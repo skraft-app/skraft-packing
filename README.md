@@ -1,10 +1,10 @@
 # skraft-packing
 
-Cutting plans in Rust: lengths laid on bars, parts on sheets by guillotine cuts — spacing, margins,
-2, 3 or unlimited stages, several stocks at a cost, grain, offcuts kept — with lower bounds, a
-checker for every plan, and a bench. Written for [Skraft](https://github.com/skraft-app/skraft),
-a 3D modeller on real solids whose parts list it lays out; pure Rust without dependencies,
-native and WebAssembly.
+Cutting and packing solvers in Rust: lengths laid on bars, parts on sheets by guillotine cuts —
+spacing, margins, 2, 3 or unlimited stages, several stocks at a cost, grain, offcuts kept — with
+lower bounds, a checker for every solution, and a bench. Written for
+[Skraft](https://github.com/skraft-app/skraft), a 3D modeller on real solids whose parts list it
+lays out; pure Rust without dependencies, native and WebAssembly.
 
 On the literature's guillotine bin packing sets it reaches the best known value on 84-92 % of
 the instances; on real cut lists from OpenCutList it uses as many sheets as PackingSolver, in

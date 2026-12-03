@@ -76,11 +76,11 @@ dependencies = [
 
 [[package]]
 name = "skraft-packing"
-version = "0.0.2"
+version = "0.0.3"
 
 [[package]]
 name = "skraft-packing-bench"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "serde_json",
  "skraft-packing",

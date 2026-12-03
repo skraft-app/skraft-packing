@@ -1,8 +1,9 @@
-//! Pieces of one length are one group: the searches work on groups, the plan hands each group's
+//! Pieces of one length are one group: the searches work on groups, the solution hands each group's
 //! pieces out item by item.
 
-use super::{Bar as PlanBar, LinearInstance, LinearPlan, Piece};
+use super::{Linear, Piece};
 use crate::Length;
+use crate::{Bin, Instance, Solution};
 
 /// Pieces of one length.
 pub(super) struct Group {
@@ -30,7 +31,7 @@ impl Bar {
 pub(super) type Bars = Vec<Bar>;
 
 /// The instance's groups, longest first.
-pub(super) fn groups(instance: &LinearInstance) -> Vec<Group> {
+pub(super) fn groups(instance: &Instance<Linear>) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     let mut order: Vec<usize> = (0..instance.items.len()).filter(|&i| instance.items[i].copies > 0).collect();
     order.sort_by_key(|&i| (std::cmp::Reverse(instance.items[i].length), i));
@@ -48,12 +49,12 @@ pub(super) fn groups(instance: &LinearInstance) -> Vec<Group> {
     groups
 }
 
-/// The plan of bars by group, each group's pieces handed out item by item, longest first on
+/// The solution of bars by group, each group's pieces handed out item by item, longest first on
 /// each bar, the first after the margin.
-pub(super) fn to_plan(instance: &LinearInstance, groups: &[Group], bars: &Bars) -> LinearPlan {
+pub(super) fn to_solution(instance: &Instance<Linear>, groups: &[Group], bars: &Bars) -> Solution<Linear> {
     // Per group, the item being handed out and how many of it are left.
     let mut next: Vec<(usize, u64)> = groups.iter().map(|g| (0, u64::from(instance.items[g.items[0]].copies))).collect();
-    let plan = bars
+    let solution = bars
         .iter()
         .map(|bar| {
             let mut sorted = bar.groups.clone();
@@ -74,8 +75,8 @@ pub(super) fn to_plan(instance: &LinearInstance, groups: &[Group], bars: &Bars) 
                     piece
                 })
                 .collect();
-            PlanBar { stock: bar.stock, pieces }
+            Bin { stock: bar.stock, layout: pieces }
         })
         .collect();
-    LinearPlan { bars: plan }
+    Solution { bins: solution }
 }

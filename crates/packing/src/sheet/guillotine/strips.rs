@@ -5,23 +5,24 @@
 //! What is behind the front — the strips closed, the stacks closed, the pile — takes no more
 //! pieces: its waste is known, and a node wasting more than the sheets aimed at can spare is
 //! dropped. The denser the sheets, the fewer the nodes. An iterated beam: the nodes with as many
-//! pieces laid compared by a guide, the best kept, the beam twice as wide each time, until a plan
-//! or the budget's end.
+//! pieces laid compared by a guide, the best kept, the beam twice as wide each time, until a
+//! solution or the budget's end.
 
 use std::collections::HashSet;
 
 use super::svc::{Kind, Layout, Pattern, Pile, Stack, Strip, in_strip, kinds, materialise};
-use super::{FirstCuts, SheetInstance, SheetPlan};
+use super::{FirstCuts, Guillotine};
 use crate::hash::QuickHash;
 use crate::rng::Rng;
 use crate::{Cost, Length};
+use crate::{Instance, Solution};
 
-/// Takes sheets off `plan`, one at a time, while the search finds how within `budget` children
+/// Takes sheets off `solution`, one at a time, while the search finds how within `budget` children
 /// looked at each time, down to the cost `bound`. One format only.
-pub(super) fn fewer_sheets(instance: &SheetInstance, plan: &mut SheetPlan, budget: u64, bound: Cost) {
-    while instance.stock.len() == 1 && instance.cost(plan) > bound {
-        match on_sheets(instance, plan.sheets.len() as u64 - 1, budget) {
-            Some(fewer) => *plan = fewer,
+pub(super) fn fewer_sheets(instance: &Instance<Guillotine>, solution: &mut Solution<Guillotine>, budget: u64, bound: Cost) {
+    while instance.stock.len() == 1 && instance.cost(solution) > bound {
+        match on_sheets(instance, solution.bins.len() as u64 - 1, budget) {
+            Some(fewer) => *solution = fewer,
             None => break,
         }
     }
@@ -29,41 +30,41 @@ pub(super) fn fewer_sheets(instance: &SheetInstance, plan: &mut SheetPlan, budge
 
 /// The instance's pieces on at most `sheets` sheets of its only format, if the search finds how
 /// within `budget` children looked at.
-fn on_sheets(instance: &SheetInstance, sheets: u64, budget: u64) -> Option<SheetPlan> {
+fn on_sheets(instance: &Instance<Guillotine>, sheets: u64, budget: u64) -> Option<Solution<Guillotine>> {
     let kinds = kinds(instance);
     let (layouts, _) = search(instance, &kinds, sheets, None, &mut 0, budget)?;
-    Some(plan_of(instance, &kinds, layouts))
+    Some(solution_of(instance, &kinds, layouts))
 }
 
-fn plan_of(instance: &SheetInstance, kinds: &[Kind], layouts: Vec<Layout>) -> SheetPlan {
+fn solution_of(instance: &Instance<Guillotine>, kinds: &[Kind], layouts: Vec<Layout>) -> Solution<Guillotine> {
     let uses: Vec<(Pattern, u64)> =
         layouts.into_iter().map(|layout| (Pattern { stock: 0, layout, counts: vec![0; kinds.len()] }, 1)).collect();
     materialise(instance, kinds, &uses)
 }
 
-/// A plan of as many sheets as `plan` whose last one takes the least the search finds, the rest
-/// of it one offcut from edge to edge: it looks for a last sheet taking less than `plan`'s
+/// A solution of as many sheets as `solution` whose last one takes the least the search finds, the
+/// rest of it one offcut from edge to edge: it looks for a last sheet taking less than `solution`'s
 /// largest offcut leaves, then less again, within `budget` children looked at in all. One format
 /// only.
-pub(super) fn gathered(instance: &SheetInstance, plan: &SheetPlan, budget: u64) -> Option<SheetPlan> {
-    if instance.stock.len() != 1 || plan.sheets.is_empty() {
+pub(super) fn gathered(instance: &Instance<Guillotine>, solution: &Solution<Guillotine>, budget: u64) -> Option<Solution<Guillotine>> {
+    if instance.stock.len() != 1 || solution.bins.is_empty() {
         return None;
     }
     let (inner, k) = (instance.inner(0), instance.spacing);
     let room = (inner.l + k) as i128 * (inner.w + k) as i128;
     let mut largest = 0i128;
-    for sheet in &plan.sheets {
-        sheet.cut.offcuts(&mut |c| largest = largest.max(c.length as i128 * c.width as i128));
+    for sheet in &solution.bins {
+        sheet.layout.offcuts(&mut |c| largest = largest.max(c.length as i128 * c.width as i128));
     }
     let kinds = kinds(instance);
     let mut limit = room - largest - 1;
     let mut spent = 0u64;
     let mut best = None;
-    while let Some((layouts, taken)) = search(instance, &kinds, plan.sheets.len() as u64, Some(limit), &mut spent, budget) {
+    while let Some((layouts, taken)) = search(instance, &kinds, solution.bins.len() as u64, Some(limit), &mut spent, budget) {
         best = Some(layouts);
         limit = taken - 1;
     }
-    best.map(|layouts| plan_of(instance, &kinds, layouts))
+    best.map(|layouts| solution_of(instance, &kinds, layouts))
 }
 
 /// Where a node lays its next piece. All lengths have the spacing.
@@ -162,9 +163,9 @@ fn by_guide(a: &Child, b: &Child) -> std::cmp::Ordering {
 
 /// The layouts of at most `sheets` sheets, and the area the last one's strips take, while the
 /// children looked at, added to `spent`, are fewer than `budget`. With a `limit` on that area,
-/// the plan of the last beam whose last sheet takes the least; else its first by the guide.
+/// the solution of the last beam whose last sheet takes the least; else its first by the guide.
 fn search(
-    instance: &SheetInstance,
+    instance: &Instance<Guillotine>,
     kinds: &[Kind],
     sheets: u64,
     limit: Option<i128>,
@@ -182,12 +183,12 @@ fn search(
     if spare < 0 || pieces == 0 {
         return None;
     }
-    let ways: &[bool] = match instance.first_cuts {
+    let ways: &[bool] = match instance.rules.first_cuts {
         FirstCuts::AcrossWidth => &[true],
         FirstCuts::AcrossLength => &[false],
         FirstCuts::Any => &[true, false],
     };
-    let piles = instance.stages.is_none_or(|n| n >= 3);
+    let piles = instance.rules.stages.is_none_or(|n| n >= 3);
     // Each kind's ways of lying, with the spacing: turned, its lengths along and across the strip;
     // strips along `x` (`along_y`), then along `y`.
     type Lying = Vec<(bool, Length, Length)>;
@@ -324,7 +325,7 @@ fn search(
             if let Some(node) = found {
                 return Some((layouts(kinds, k, &steps, node.step), taken(&node.front)));
             }
-            // Every node seen: no such plan of strips.
+            // Every node seen: no such solution of strips.
             if whole {
                 return None;
             }
@@ -381,90 +382,89 @@ fn layouts(kinds: &[Kind], k: Length, steps: &[Step], mut last: u32) -> Vec<Layo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sheet::{Choice, Opening, SheetItem, SheetStock, Split, check, pack};
+    use crate::sheet::guillotine::{Choice, Opening, Split, check, pack};
+    use crate::sheet::{RectItem, SheetStock};
 
     #[test]
     fn strips_of_stacks_fill_a_sheet() {
         // Two strips of 60 and 36 across 100, the spacing of 4 between them: 60 × 60 beside two
         // 36 × 28 piled, and 100 × 36. No waste but the spacings.
-        let instance = SheetInstance {
+        let instance = Instance {
             stock: vec![SheetStock::format(100, 100)],
             spacing: 4,
             margin: 0,
-            stages: Some(3),
-            first_cuts: FirstCuts::AcrossWidth,
-            skip_first_stage: false,
+            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::AcrossWidth, skip_first_stage: false },
             keep: None,
             items: vec![
-                SheetItem { length: 60, width: 60, copies: 1, rotate: false },
-                SheetItem { length: 36, width: 28, copies: 2, rotate: false },
-                SheetItem { length: 100, width: 36, copies: 1, rotate: false },
+                RectItem { length: 60, width: 60, copies: 1, rotate: false },
+                RectItem { length: 36, width: 28, copies: 2, rotate: false },
+                RectItem { length: 100, width: 36, copies: 1, rotate: false },
             ],
         };
-        let plan = on_sheets(&instance, 1, 100_000).expect("one sheet holds them");
-        assert_eq!(plan.sheets.len(), 1);
-        assert_eq!(check(&instance, &plan), Ok(()));
+        let solution = on_sheets(&instance, 1, 100_000).expect("one sheet holds them");
+        assert_eq!(solution.bins.len(), 1);
+        assert_eq!(check(&instance, &solution), Ok(()));
     }
 
     #[test]
     fn the_waste_gathers_on_the_last_sheet() {
         // Six 50 × 50 pieces on 100 × 100 sheets, three on each: four fill one, two are left on
         // the other, half of it one offcut.
-        let instance = SheetInstance {
+        let instance = Instance {
             stock: vec![SheetStock::format(100, 100)],
             spacing: 0,
             margin: 0,
-            stages: Some(3),
-            first_cuts: FirstCuts::Any,
-            skip_first_stage: false,
+            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::Any, skip_first_stage: false },
             keep: Some((0, 0)),
-            items: vec![SheetItem { length: 50, width: 50, copies: 3, rotate: false }; 2],
+            items: vec![RectItem { length: 50, width: 50, copies: 3, rotate: false }; 2],
         };
         let three = |item| {
             let open = Opening::only(&instance, 0);
-            pack(&instance, &[item; 3], Choice::Area, Split::ShorterLeftover, &open).expect("a sheet").sheets.remove(0)
+            pack(&instance, &[item; 3], Choice::Area, Split::ShorterLeftover, &open).expect("a sheet").bins.remove(0)
         };
-        let spread = SheetPlan { sheets: vec![three(0), three(1)] };
+        let spread = Solution { bins: vec![three(0), three(1)] };
         assert_eq!(check(&instance, &spread), Ok(()));
-        let plan = gathered(&instance, &spread, 100_000).expect("the waste on one sheet");
-        assert_eq!(check(&instance, &plan), Ok(()));
-        assert_eq!(plan.sheets.len(), 2);
-        assert!(instance.kept_value(&plan) > instance.kept_value(&spread));
-        // Nothing less to take: no plan.
-        assert_eq!(gathered(&instance, &plan, 100_000), None);
+        let solution = gathered(&instance, &spread, 100_000).expect("the waste on one sheet");
+        assert_eq!(check(&instance, &solution), Ok(()));
+        assert_eq!(solution.bins.len(), 2);
+        assert!(instance.kept_value(&solution) > instance.kept_value(&spread));
+        // Nothing less to take: no solution.
+        assert_eq!(gathered(&instance, &solution, 100_000), None);
     }
 
     #[test]
-    fn random_plans_are_valid() {
+    fn random_solutions_are_valid() {
         let mut rng = Rng(13);
         let mut found = 0;
         for round in 0..200 {
             let (length, width, margin) = (rng.range(40, 100), rng.range(40, 100), rng.range(0, 3));
             let items = (0..rng.range(1, 8))
-                .map(|_| SheetItem {
+                .map(|_| RectItem {
                     length: rng.range(1, length - 2 * margin),
                     width: rng.range(1, width - 2 * margin),
                     copies: rng.range(1, 3) as u32,
                     rotate: rng.range(0, 1) == 1,
                 })
                 .collect();
-            let instance = SheetInstance {
+            let instance = Instance {
                 stock: vec![SheetStock::format(length, width)],
                 spacing: rng.range(0, 4),
                 margin,
-                stages: [Some(2), Some(3), None][round % 3],
-                first_cuts: [FirstCuts::Any, FirstCuts::AcrossLength, FirstCuts::AcrossWidth][round / 3 % 3],
-                skip_first_stage: false,
+                rules: Guillotine {
+                    stages: [Some(2), Some(3), None][round % 3],
+                    first_cuts: [FirstCuts::Any, FirstCuts::AcrossLength, FirstCuts::AcrossWidth][round / 3 % 3],
+                    skip_first_stage: false,
+                },
                 keep: None,
                 items,
             };
             let sheets = instance.number_of_pieces();
-            if let Some(plan) = on_sheets(&instance, sheets, 20_000) {
-                assert_eq!(check(&instance, &plan), Ok(()));
-                assert!(plan.sheets.len() as u64 <= sheets);
+            if let Some(solution) = on_sheets(&instance, sheets, 20_000) {
+                assert_eq!(check(&instance, &solution), Ok(()));
+                assert!(solution.bins.len() as u64 <= sheets);
                 found += 1;
             }
         }
-        assert!(found > 100, "{found} plans found");
+        assert!(found > 100, "{found} solutions found");
     }
 }

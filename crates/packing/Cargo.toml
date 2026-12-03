@@ -1,6 +1,6 @@
 [package]
 name = "skraft-packing"
-description = "Skraft: cutting plans — lengths on bars, parts on sheets (guillotine), their bounds and a checker"
+description = "Skraft: cutting and packing — lengths on bars, parts on sheets (guillotine), their bounds and a checker"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

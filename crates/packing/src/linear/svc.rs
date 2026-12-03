@@ -25,9 +25,9 @@ struct Use {
     times: u64,
 }
 
-/// The best plan of at most `passes` passes — the cheapest, then the one keeping most —, or
+/// The best solution of at most `passes` passes — the cheapest, then the one keeping most —, or
 /// `None` if none beats `best`.
-/// Stops as soon as a plan costs `target` (a lower bound: no plan costs less), or once the
+/// Stops as soon as a solution costs `target` (a lower bound: no solution costs less), or once the
 /// pattern searches have visited `budget` nodes; returns the nodes visited too.
 ///
 /// Each bar is cut from the stock whose most valuable pattern gives the most value for its
@@ -54,7 +54,7 @@ pub(super) fn sequential_value_correction(
     let mut values: Vec<f64> = groups.iter().map(|g| g.length as f64).collect();
     let mut best_cost = stocks.total(best);
     let mut best_kept = stocks.kept(best, &lengths);
-    let mut best_plan: Option<Bars> = None;
+    let mut best_solution: Option<Bars> = None;
     let mut local_spent = 0u64;
 
     let mut spent = 0u64;
@@ -111,24 +111,24 @@ pub(super) fn sequential_value_correction(
         if left > 0 {
             continue;
         }
-        let mut plan = expand(&uses);
-        stocks.downsize(&mut plan, &lengths);
+        let mut solution = expand(&uses);
+        stocks.downsize(&mut solution, &lengths);
         // Each pass a new start for the exchanges emptying bars.
-        if stocks.total(&plan) > target && local_spent < settings.local_budget {
-            local_spent += local::eliminate(&mut plan, &lengths, stocks, target, settings, settings.local_budget - local_spent);
+        if stocks.total(&solution) > target && local_spent < settings.local_budget {
+            local_spent += local::eliminate(&mut solution, &lengths, stocks, target, settings, settings.local_budget - local_spent);
         }
-        let (cost, kept) = (stocks.total(&plan), stocks.kept(&plan, &lengths));
+        let (cost, kept) = (stocks.total(&solution), stocks.kept(&solution, &lengths));
         if cost < best_cost || (cost == best_cost && kept > best_kept) {
             (best_cost, best_kept) = (cost, kept);
-            let done = stocks.done_at(&plan, target);
-            best_plan = Some(plan);
+            let done = stocks.done_at(&solution, target);
+            best_solution = Some(solution);
             powers.best(power);
             if done {
                 break;
             }
         }
     }
-    (best_plan, spent)
+    (best_solution, spent)
 }
 
 /// The bars of the patterns.

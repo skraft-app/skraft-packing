@@ -3,40 +3,41 @@
 //! greedy (`lay_out`), then groups drawn by their waste; again while a sheet comes free
 //! (docs/model/packing.md#sheets).
 //!
-//! The ruin and recreate gathers the waste on one sheet but deals pieces at random; a plan one
+//! The ruin and recreate gathers the waste on one sheet but deals pieces at random; a solution one
 //! sheet above the best often only needs its few emptiest sheets dealt again in the right way.
 //! One format only: with several, which sheet to free is a matter of costs.
 
-use super::{Cut, Failed, Sheet, SheetInstance, SheetPlan, SheetSettings, lay_out};
+use super::{Cut, Failed, Guillotine, GuillotineSettings, lay_out};
 use crate::Cost;
 use crate::rng::Rng;
+use crate::{Bin, Instance, Solution};
 
 /// With `settings`' `last_budget`, at most `last_most` sheets dealt again at once (6 rather than
 /// 4: three more 3NHO instances at their best known value, one more UO), then `last_draws` groups
 /// drawn at random once the least filled sheets fail, each within `last_draw_budget`.
 pub(super) fn empty_sheets(
-    instance: &SheetInstance,
-    mut plan: SheetPlan,
-    settings: &SheetSettings,
+    instance: &Instance<Guillotine>,
+    mut solution: Solution<Guillotine>,
+    settings: &GuillotineSettings,
     bound: Cost,
     failed: &mut Failed,
-) -> SheetPlan {
+) -> Solution<Guillotine> {
     let budget = settings.last_budget;
     let most = settings.last_most as usize;
     if instance.stock.len() != 1 || budget == 0 {
-        return plan;
+        return solution;
     }
     let area = |item: usize| instance.items[item].length as i128 * instance.items[item].width as i128;
     let room = instance.inner(0).l as i128 * instance.inner(0).w as i128;
     let mut spent = 0u64;
     let mut rng = Rng(0x1a57_5eed);
-    'freed: while spent < budget && instance.cost(&plan) > bound {
-        let filled: Vec<i128> = plan.sheets.iter().map(|sheet| sheet.placements().iter().map(|p| area(p.item)).sum()).collect();
-        let mut order: Vec<usize> = (0..plan.sheets.len()).collect();
+    'freed: while spent < budget && instance.cost(&solution) > bound {
+        let filled: Vec<i128> = solution.bins.iter().map(|sheet| sheet.placements().iter().map(|p| area(p.item)).sum()).collect();
+        let mut order: Vec<usize> = (0..solution.bins.len()).collect();
         order.sort_by_key(|&s| filled[s]);
         // The least filled sheets first.
-        for m in 2..=most.min(plan.sheets.len()) {
-            if deal(instance, &mut plan, &order[..m], room, &mut spent, budget, failed) {
+        for m in 2..=most.min(solution.bins.len()) {
+            if deal(instance, &mut solution, &order[..m], room, &mut spent, budget, failed) {
                 continue 'freed;
             }
             if spent >= budget {
@@ -44,14 +45,14 @@ pub(super) fn empty_sheets(
             }
         }
         // Then groups drawn at random: the least filled sheet, and others drawn by their waste.
-        let draws = if plan.sheets.len() > 2 && most > 2 { settings.last_draws } else { 0 };
+        let draws = if solution.bins.len() > 2 && most > 2 { settings.last_draws } else { 0 };
         for _ in 0..draws {
             if spent >= budget {
                 break 'freed;
             }
-            let m = rng.range(3, most.min(plan.sheets.len()) as i64) as usize;
+            let m = rng.range(3, most.min(solution.bins.len()) as i64) as usize;
             let mut chosen = vec![order[0]];
-            let mut waste: Vec<f64> = (0..plan.sheets.len()).map(|s| (room - filled[s]) as f64 + 1.0).collect();
+            let mut waste: Vec<f64> = (0..solution.bins.len()).map(|s| (room - filled[s]) as f64 + 1.0).collect();
             waste[order[0]] = 0.0;
             while chosen.len() < m {
                 let total: f64 = waste.iter().sum();
@@ -68,19 +69,19 @@ pub(super) fn empty_sheets(
                 waste[s] = 0.0;
             }
             let cap = (spent + settings.last_draw_budget).min(budget);
-            if deal(instance, &mut plan, &chosen, room, &mut spent, cap, failed) {
+            if deal(instance, &mut solution, &chosen, room, &mut spent, cap, failed) {
                 continue 'freed;
             }
         }
         break;
     }
-    plan
+    solution
 }
 
 /// Deals the pieces of the sheets `chosen` to one sheet fewer, within `budget`; whether it did.
 fn deal(
-    instance: &SheetInstance,
-    plan: &mut SheetPlan,
+    instance: &Instance<Guillotine>,
+    solution: &mut Solution<Guillotine>,
     chosen: &[usize],
     room: i128,
     spent: &mut u64,
@@ -89,7 +90,7 @@ fn deal(
 ) -> bool {
     let area = |item: usize| instance.items[item].length as i128 * instance.items[item].width as i128;
     let m = chosen.len();
-    let mut items: Vec<usize> = chosen.iter().flat_map(|&s| plan.sheets[s].placements().into_iter().map(|p| p.item)).collect();
+    let mut items: Vec<usize> = chosen.iter().flat_map(|&s| solution.bins[s].placements().into_iter().map(|p| p.item)).collect();
     if items.iter().map(|&i| area(i)).sum::<i128>() > (m as i128 - 1) * room {
         return false;
     }
@@ -116,14 +117,14 @@ fn deal(
     let mut drop = chosen.to_vec();
     drop.sort_unstable_by(|a, b| b.cmp(a));
     for s in drop {
-        plan.sheets.remove(s);
+        solution.bins.remove(s);
     }
-    plan.sheets.extend(cuts.into_iter().map(|cut| Sheet { stock: 0, cut }));
+    solution.bins.extend(cuts.into_iter().map(|cut| Bin { stock: 0, layout: cut }));
     true
 }
 
 struct Search<'a> {
-    instance: &'a SheetInstance,
+    instance: &'a Instance<Guillotine>,
     /// The pieces to deal, the largest first.
     items: &'a [usize],
     sheets: Vec<Vec<usize>>,
@@ -177,27 +178,26 @@ impl Search<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sheet::{Choice, FirstCuts, Opening, SheetItem, SheetStock, Split, check, cost_bound, pack};
+    use crate::sheet::guillotine::{Choice, FirstCuts, Opening, Split, check, cost_bound, pack};
+    use crate::sheet::{RectItem, SheetStock};
 
     #[test]
     fn the_last_sheets_are_dealt_again_until_one_is_left() {
         // Four 5 × 5 pieces, each on a 10 × 10 sheet of its own: one sheet holds them all.
-        let instance = SheetInstance {
+        let instance = Instance {
             stock: vec![SheetStock::format(10, 10)],
             spacing: 0,
             margin: 0,
-            stages: None,
-            first_cuts: FirstCuts::Any,
-            skip_first_stage: false,
+            rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false },
             keep: None,
-            items: vec![SheetItem { length: 5, width: 5, copies: 4, rotate: false }],
+            items: vec![RectItem { length: 5, width: 5, copies: 4, rotate: false }],
         };
         let one =
-            || pack(&instance, &[0], Choice::Area, Split::ShorterLeftover, &Opening::only(&instance, 0)).expect("a sheet").sheets.remove(0);
-        let plan = SheetPlan { sheets: (0..4).map(|_| one()).collect() };
-        let settings = SheetSettings { last_budget: 100_000, ..SheetSettings::default() };
-        let plan = empty_sheets(&instance, plan, &settings, cost_bound(&instance), &mut Failed::default());
-        assert_eq!(plan.sheets.len(), 1);
-        assert_eq!(check(&instance, &plan), Ok(()));
+            || pack(&instance, &[0], Choice::Area, Split::ShorterLeftover, &Opening::only(&instance, 0)).expect("a sheet").bins.remove(0);
+        let solution = Solution { bins: (0..4).map(|_| one()).collect() };
+        let settings = GuillotineSettings { last_budget: 100_000, ..GuillotineSettings::default() };
+        let solution = empty_sheets(&instance, solution, &settings, cost_bound(&instance), &mut Failed::default());
+        assert_eq!(solution.bins.len(), 1);
+        assert_eq!(check(&instance, &solution), Ok(()));
     }
 }

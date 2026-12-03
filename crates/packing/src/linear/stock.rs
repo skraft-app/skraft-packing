@@ -2,8 +2,9 @@
 //! plus the spacing), cost and copies; which one a new bar is cut from; each bar brought down to the
 //! cheapest stock that still holds it (docs/model/packing.md#lengths).
 
-use super::LinearInstance;
+use super::Linear;
 use super::group::{Bar, Bars};
+use crate::Instance;
 use crate::{Cost, Length};
 
 pub(super) struct Stocks {
@@ -20,7 +21,7 @@ pub(super) struct Stocks {
 }
 
 impl Stocks {
-    pub fn new(instance: &LinearInstance) -> Stocks {
+    pub fn new(instance: &Instance<Linear>) -> Stocks {
         let capacity: Vec<Length> = (0..instance.stock.len()).map(|t| instance.usable(t) + instance.spacing).collect();
         let cost: Vec<Cost> = instance.stock.iter().map(|s| s.cost()).collect();
         let copies = instance.stock.iter().map(|s| s.copies.map(u64::from)).collect();
@@ -63,13 +64,13 @@ impl Stocks {
         bars.iter().map(|bar| self.offcut(bar, lengths)).filter(|&o| o >= keep).map(|o| o as i128 * o as i128).sum()
     }
 
-    /// Whether `a` is a better plan than `b`: cheaper, or as cheap with more kept.
+    /// Whether `a` is a better solution than `b`: cheaper, or as cheap with more kept.
     pub fn better(&self, a: &Bars, b: &Bars, lengths: &[Length]) -> bool {
         let (ca, cb) = (self.total(a), self.total(b));
         ca < cb || (ca == cb && self.kept(a, lengths) > self.kept(b, lengths))
     }
 
-    /// Whether a plan at `target` cost can stop the search: nothing to keep that a search could
+    /// Whether a solution at `target` cost can stop the search: nothing to keep that a search could
     /// still improve.
     pub fn done_at(&self, bars: &Bars, target: Cost) -> bool {
         self.total(bars) <= target && self.keep.is_none()

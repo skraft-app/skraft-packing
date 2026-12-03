@@ -1,6 +1,6 @@
 [package]
 name = "skraft-packing-bench"
-description = "Skraft: runs the cutting-plan solvers on the literature's instances and tells the gap to the best known plans"
+description = "Skraft: runs the cutting and packing solvers on the literature's instances and tells the gap to the best known solutions"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

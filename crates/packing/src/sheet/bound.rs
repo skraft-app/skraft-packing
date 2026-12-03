@@ -12,13 +12,13 @@
 //!   the area bound on the mapped sizes.
 //! - **Incompatible pieces**: pieces no two of which fit one sheet together, side by side or
 //!   one above the other, however turned, each take a sheet; such a set gathered greedily, the
-//!   largest first. It proves the plans of a few large pieces the others leave unproven.
+//!   largest first. It proves the solutions of a few large pieces the others leave unproven.
 //!
 //! All in integers: a bound must never be one too high.
 
-use super::SheetInstance;
-use crate::Length;
-use crate::linear::{self, LinearInstance, LinearItem, LinearStock};
+use super::{RectItem, SheetStock};
+use crate::linear::{self, Linear, LinearItem, LinearStock};
+use crate::{Instance, Length, Problem};
 
 /// The `u^(k)` tried, `k` from 1.
 const MOST_K: i64 = 20;
@@ -35,11 +35,13 @@ impl Kind {
     }
 }
 
-pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
+/// The fewest sheets any solution of rectangles takes, guillotine or not: none of the bounds
+/// assumes a cut.
+pub(crate) fn lower_bound<P: Problem<Stock = SheetStock, Item = RectItem>>(instance: &Instance<P>) -> u64 {
     let k = instance.spacing;
-    // The smallest sheet every stock's fits in: a bound on it holds for any stock.
-    let length = (0..instance.stock.len()).map(|t| instance.inner(t).l).max().unwrap_or(0) + k;
-    let width = (0..instance.stock.len()).map(|t| instance.inner(t).w).max().unwrap_or(0) + k;
+    // The smallest sheet every stock's fits in, within its trims: a bound on it holds for any stock.
+    let length = instance.stock.iter().map(|s| s.length - 2 * instance.margin).max().unwrap_or(0) + k;
+    let width = instance.stock.iter().map(|s| s.width - 2 * instance.margin).max().unwrap_or(0) + k;
     let kinds: Vec<Kind> = instance
         .items
         .iter()
@@ -60,7 +62,7 @@ pub(super) fn lower_bound(instance: &SheetInstance) -> u64 {
 }
 
 #[cfg(test)]
-fn incompatible_count(instance: &SheetInstance) -> u64 {
+fn incompatible_count<P: Problem<Stock = SheetStock, Item = RectItem>>(instance: &Instance<P>) -> u64 {
     let k = instance.spacing;
     let kinds: Vec<Kind> = instance
         .items
@@ -70,7 +72,8 @@ fn incompatible_count(instance: &SheetInstance) -> u64 {
             copies: u64::from(item.copies),
         })
         .collect();
-    incompatible(&kinds, instance.inner(0).l + k, instance.inner(0).w + k)
+    let stock = &instance.stock[0];
+    incompatible(&kinds, stock.length - 2 * instance.margin + k, stock.width - 2 * instance.margin + k)
 }
 
 /// The pieces of a set no two of which share a sheet: the kinds the largest first, each taken
@@ -111,7 +114,7 @@ fn projection(kinds: &[Kind], length: Length, width: Length, across: bool) -> u6
     if items.is_empty() {
         return 0;
     }
-    linear::lower_bound(&LinearInstance { stock: vec![LinearStock::format(bar)], spacing: 0, margin: 0, keep: None, items })
+    linear::lower_bound(&Instance { stock: vec![LinearStock::format(bar)], spacing: 0, margin: 0, keep: None, items, rules: Linear })
 }
 
 /// Martello and Vigo's L2, the best over `p` and `q` among the pieces' sizes.
@@ -229,18 +232,18 @@ fn dual_feasible(kinds: &[Kind], length: Length, width: Length) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{SheetInstance, SheetItem};
+    use super::super::guillotine::{FirstCuts, Guillotine, best_greedy};
+    use super::super::{RectItem, SheetStock};
+    use crate::Instance;
 
-    fn instance(length: i64, width: i64, spacing: i64, items: &[(i64, i64, u32, bool)]) -> SheetInstance {
-        SheetInstance {
-            stock: vec![super::super::SheetStock::format(length, width)],
+    fn instance(length: i64, width: i64, spacing: i64, items: &[(i64, i64, u32, bool)]) -> Instance<Guillotine> {
+        Instance {
+            stock: vec![SheetStock::format(length, width)],
             spacing,
             margin: 0,
-            stages: None,
-            first_cuts: super::super::FirstCuts::Any,
-            skip_first_stage: false,
+            rules: Guillotine { stages: None, first_cuts: FirstCuts::Any, skip_first_stage: false },
             keep: None,
-            items: items.iter().map(|&(length, width, copies, rotate)| SheetItem { length, width, copies, rotate }).collect(),
+            items: items.iter().map(|&(length, width, copies, rotate)| RectItem { length, width, copies, rotate }).collect(),
         }
     }
 
@@ -258,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bound_never_exceeds_a_plan() {
+    fn the_bound_never_exceeds_a_solution() {
         let mut rng = crate::rng::Rng(5);
         for _ in 0..300 {
             let (length, width) = (rng.range(10, 120), rng.range(10, 120));
@@ -267,8 +270,8 @@ mod tests {
                 .map(|_| (rng.range(1, length), rng.range(1, width), rng.range(1, 4) as u32, rng.range(0, 1) == 1))
                 .collect();
             let inst = instance(length, width, spacing, &items);
-            let plan = super::super::best_greedy(&inst).unwrap();
-            assert!(super::lower_bound(&inst) <= plan.sheets.len() as u64, "{inst:?}");
+            let solution = best_greedy(&inst).unwrap();
+            assert!(super::lower_bound(&inst) <= solution.bins.len() as u64, "{inst:?}");
         }
     }
 

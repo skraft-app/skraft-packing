@@ -10,9 +10,10 @@
 //! demand and the stock allow, its wastes filled again in unlimited stages; the values are
 //! corrected from pass to pass as for bars.
 
-use super::{Content, Cut, FirstCuts, Sheet, SheetInstance, SheetPlan, SheetSettings};
+use super::{Content, Cut, FirstCuts, Guillotine, GuillotineSettings};
 use crate::power::Powers;
 use crate::rng::Rng;
+use crate::{Bin, Instance, Solution};
 use crate::{Cost, Length, knapsack};
 
 /// Pieces of one size and grain: interchangeable.
@@ -39,7 +40,7 @@ impl Kind {
     }
 }
 
-pub(super) fn kinds(instance: &SheetInstance) -> Vec<Kind> {
+pub(super) fn kinds(instance: &Instance<Guillotine>) -> Vec<Kind> {
     let mut kinds: Vec<Kind> = Vec::new();
     for (i, item) in instance.items.iter().enumerate().filter(|(_, item)| item.copies > 0) {
         let same = kinds.iter().position(|k| (k.length, k.width, k.rotate) == (item.length, item.width, item.rotate));
@@ -53,7 +54,7 @@ pub(super) fn kinds(instance: &SheetInstance) -> Vec<Kind> {
 }
 
 /// Whether the method is worth it: the copies count, two pieces a kind on average.
-pub(super) fn worth_it(instance: &SheetInstance) -> bool {
+pub(super) fn worth_it(instance: &Instance<Guillotine>) -> bool {
     instance.number_of_pieces() >= 2 * kinds(instance).len() as u64
 }
 
@@ -105,15 +106,15 @@ pub(super) struct Pattern {
     pub counts: Vec<u64>,
 }
 
-/// The best plan of at most `svc_passes` passes — the cheapest, then the one keeping most —, or
+/// The best solution of at most `svc_passes` passes — the cheapest, then the one keeping most —, or
 /// `None` if none beats `best`. Stops at `bound` when there is nothing to keep, or once the
 /// knapsacks have visited `svc_budget` nodes.
 pub(super) fn sequential_value_correction(
-    instance: &SheetInstance,
-    settings: &SheetSettings,
+    instance: &Instance<Guillotine>,
+    settings: &GuillotineSettings,
     bound: Cost,
-    best: &SheetPlan,
-) -> Option<SheetPlan> {
+    best: &Solution<Guillotine>,
+) -> Option<Solution<Guillotine>> {
     let kinds = kinds(instance);
     let demand: Vec<u64> = kinds.iter().map(|k| k.items.len() as u64).collect();
     let types = instance.stock.len();
@@ -131,7 +132,7 @@ pub(super) fn sequential_value_correction(
     let mut values: Vec<f64> = kinds.iter().map(Kind::area).collect();
     let mut best_cost = instance.cost(best);
     let mut best_kept = instance.kept_value(best);
-    let mut best_plan: Option<SheetPlan> = None;
+    let mut best_solution: Option<Solution<Guillotine>> = None;
     let mut spent = 0u64;
 
     let mut powers = Powers::new(settings.svc_passes, (settings.power_sweep, settings.power_top, settings.power_jitter));
@@ -189,24 +190,24 @@ pub(super) fn sequential_value_correction(
         if left_demand.iter().any(|&d| d > 0) {
             continue;
         }
-        let plan = materialise(instance, &kinds, &uses);
-        let kept = instance.kept_value(&plan);
+        let solution = materialise(instance, &kinds, &uses);
+        let kept = instance.kept_value(&solution);
         if cost < best_cost || (cost == best_cost && kept > best_kept) {
             (best_cost, best_kept) = (cost, kept);
-            best_plan = Some(plan);
+            best_solution = Some(solution);
             powers.best(power);
             if best_cost <= bound && instance.keep.is_none() {
                 break;
             }
         }
     }
-    best_plan
+    best_solution
 }
 
 /// The most valuable pattern on a sheet of stock `t`, the first stage's cuts either way when
 /// both are allowed.
-fn pattern(instance: &SheetInstance, t: usize, kinds: &[Kind], values: &[f64], demand: &[u64], spent: &mut u64) -> Option<Pattern> {
-    let ways: &[bool] = match instance.first_cuts {
+fn pattern(instance: &Instance<Guillotine>, t: usize, kinds: &[Kind], values: &[f64], demand: &[u64], spent: &mut u64) -> Option<Pattern> {
+    let ways: &[bool] = match instance.rules.first_cuts {
         FirstCuts::AcrossWidth => &[true],
         FirstCuts::AcrossLength => &[false],
         FirstCuts::Any => &[true, false],
@@ -413,7 +414,7 @@ impl Frame<'_> {
 /// The most valuable of the two ways of choosing the strips: one at a time, or at once.
 #[allow(clippy::too_many_arguments)]
 fn pattern_way(
-    instance: &SheetInstance,
+    instance: &Instance<Guillotine>,
     t: usize,
     along_y: bool,
     kinds: &[Kind],
@@ -424,7 +425,7 @@ fn pattern_way(
     let inner = instance.inner(t);
     let spacing = instance.spacing;
     let (length, depth) = if along_y { (inner.l, inner.w) } else { (inner.w, inner.l) };
-    let frame = Frame { kinds, values, along_y, length, spacing, piles: instance.stages.is_none_or(|n| n >= 3) };
+    let frame = Frame { kinds, values, along_y, length, spacing, piles: instance.rules.stages.is_none_or(|n| n >= 3) };
     let value = |p: &Pattern| p.counts.iter().zip(values).map(|(&n, &v)| n as f64 * v).sum::<f64>();
     [false, true]
         .into_iter()
@@ -449,8 +450,8 @@ fn pattern_way(
 
 /// In unlimited stages, the wastes of the pattern chosen filled again from the pieces `demand`
 /// leaves (only the chosen one: filling every candidate would take most of the budget).
-fn refill(instance: &SheetInstance, kinds: &[Kind], values: &[f64], pattern: &mut Pattern, demand: &[u64], spent: &mut u64) {
-    if instance.stages.is_some() {
+fn refill(instance: &Instance<Guillotine>, kinds: &[Kind], values: &[f64], pattern: &mut Pattern, demand: &[u64], spent: &mut u64) {
+    if instance.rules.stages.is_some() {
         return;
     }
     let inner = instance.inner(pattern.stock);
@@ -557,7 +558,7 @@ impl Filler<'_> {
 
 /// The pieces `items` on one sheet of stock `t` by the most valuable pattern of them, if it holds
 /// them all: strips, stacks and piles, whose cuts the pieces share (sheet/polish.rs).
-pub(super) fn lay_out(instance: &SheetInstance, t: usize, items: &[usize]) -> Option<Cut> {
+pub(super) fn lay_out(instance: &Instance<Guillotine>, t: usize, items: &[usize]) -> Option<Cut> {
     let kinds = kinds(instance);
     let kind_of = |item: usize| kinds.iter().position(|k| k.items.contains(&item)).expect("a kind per item");
     let mut queues: Vec<Vec<usize>> = vec![Vec::new(); kinds.len()];
@@ -582,7 +583,7 @@ pub(super) fn lay_out(instance: &SheetInstance, t: usize, items: &[usize]) -> Op
 /// sheet as deep as their deepest piece, each cut into stacks, a stack piling pieces no wider —
 /// as wide first — so that they share its cuts (docs/model/packing.md#sheets). Of both ways the
 /// first cuts may run and two orders, the layout with the fewest cuts.
-pub(super) fn shelves(instance: &SheetInstance, t: usize, items: &[usize]) -> Option<Cut> {
+pub(super) fn shelves(instance: &Instance<Guillotine>, t: usize, items: &[usize]) -> Option<Cut> {
     // A kind per item of the sheet: its pieces are interchangeable.
     let mut ids: Vec<usize> = items.to_vec();
     ids.sort_unstable();
@@ -596,12 +597,12 @@ pub(super) fn shelves(instance: &SheetInstance, t: usize, items: &[usize]) -> Op
         .collect();
     let pieces: Vec<usize> = items.iter().map(|i| ids.binary_search(i).expect("its kind")).collect();
     let inner = instance.inner(t);
-    let ways: &[bool] = match instance.first_cuts {
+    let ways: &[bool] = match instance.rules.first_cuts {
         FirstCuts::AcrossWidth => &[true],
         FirstCuts::AcrossLength => &[false],
         FirstCuts::Any => &[true, false],
     };
-    let piles = instance.stages.is_none_or(|n| n >= 3);
+    let piles = instance.rules.stages.is_none_or(|n| n >= 3);
     let mut best: Option<(usize, Cut)> = None;
     for &along_y in ways {
         let (length, depth) = if along_y { (inner.l, inner.w) } else { (inner.w, inner.l) };
@@ -718,7 +719,7 @@ fn shelve(
 }
 
 /// The sheets of the patterns used, each kind's pieces handed out item by item.
-pub(super) fn materialise(instance: &SheetInstance, kinds: &[Kind], uses: &[(Pattern, u64)]) -> SheetPlan {
+pub(super) fn materialise(instance: &Instance<Guillotine>, kinds: &[Kind], uses: &[(Pattern, u64)]) -> Solution<Guillotine> {
     let mut next = vec![0usize; kinds.len()];
     let mut sheets = Vec::new();
     for (pattern, times) in uses {
@@ -729,10 +730,10 @@ pub(super) fn materialise(instance: &SheetInstance, kinds: &[Kind], uses: &[(Pat
                 next[kind] += 1;
                 item
             });
-            sheets.push(Sheet { stock: pattern.stock, cut });
+            sheets.push(Bin { stock: pattern.stock, layout: cut });
         }
     }
-    SheetPlan { sheets }
+    Solution { bins: sheets }
 }
 
 /// A layout's cut tree across the rectangle at `origin` of `size`: strips, stacks, pieces, an
@@ -825,22 +826,21 @@ fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sheet::{SheetItem, SheetStock, check};
+    use crate::sheet::guillotine::check;
+    use crate::sheet::{RectItem, SheetStock};
 
     #[test]
     fn a_pile_is_topped_up_with_narrower_pieces() {
         // An 11 × 10 sheet, three stages, the strips along the length: a 5 × 10 piece takes the
         // whole depth; beside it, a 5 × 6 piece leaves 3 (with the spacing), which a 4 × 3 piece
         // takes, freed by a recut. Without the top-up, the 4 × 3 piece needs a strip of its own.
-        let instance = SheetInstance {
+        let instance = Instance {
             stock: vec![SheetStock::format(11, 10)],
             spacing: 1,
             margin: 0,
-            stages: Some(3),
-            first_cuts: FirstCuts::AcrossWidth,
-            skip_first_stage: false,
+            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::AcrossWidth, skip_first_stage: false },
             keep: None,
-            items: [(5, 6), (4, 3), (5, 10)].map(|(length, width)| SheetItem { length, width, copies: 1, rotate: false }).to_vec(),
+            items: [(5, 6), (4, 3), (5, 10)].map(|(length, width)| RectItem { length, width, copies: 1, rotate: false }).to_vec(),
         };
         let kinds = kinds(&instance);
         let values: Vec<f64> = kinds.iter().map(Kind::area).collect();
@@ -849,8 +849,8 @@ mod tests {
         assert_eq!(pattern.counts, vec![1, 1, 1]);
         assert_eq!(pattern.layout.strips.len(), 1);
         assert_eq!(pattern.layout.strips[0].stacks.len(), 2);
-        let plan = materialise(&instance, &kinds, &[(pattern, 1)]);
-        assert_eq!(check(&instance, &plan), Ok(()));
+        let solution = materialise(&instance, &kinds, &[(pattern, 1)]);
+        assert_eq!(check(&instance, &solution), Ok(()));
     }
 
     #[test]
@@ -858,16 +858,14 @@ mod tests {
         // A 9 × 7 sheet filled exactly, the strips along the length: a 3 × 7 piece takes the whole
         // depth, so one strip; beside it a 6 × 4 piece leaves a 6 × 3 waste, which two 3 × 3
         // pieces fill side by side. A pile takes only one of them.
-        let instance = SheetInstance {
+        let instance = Instance {
             stock: vec![SheetStock::format(9, 7)],
             spacing: 0,
             margin: 0,
-            stages: None,
-            first_cuts: FirstCuts::AcrossWidth,
-            skip_first_stage: false,
+            rules: Guillotine { stages: None, first_cuts: FirstCuts::AcrossWidth, skip_first_stage: false },
             keep: None,
             items: [(6, 4, 1), (3, 7, 1), (3, 3, 2)]
-                .map(|(length, width, copies)| SheetItem { length, width, copies, rotate: false })
+                .map(|(length, width, copies)| RectItem { length, width, copies, rotate: false })
                 .to_vec(),
         };
         let kinds = kinds(&instance);
@@ -876,27 +874,25 @@ mod tests {
         let mut pattern = pattern(&instance, 0, &kinds, &values, &[1, 1, 2], &mut spent).expect("a pattern");
         refill(&instance, &kinds, &values, &mut pattern, &[1, 1, 2], &mut spent);
         assert_eq!(pattern.counts, vec![1, 1, 2]);
-        let plan = materialise(&instance, &kinds, &[(pattern, 1)]);
-        assert_eq!(check(&instance, &plan), Ok(()));
+        let solution = materialise(&instance, &kinds, &[(pattern, 1)]);
+        assert_eq!(check(&instance, &solution), Ok(()));
     }
 
     #[test]
     fn shelves_pile_pieces_alike_to_share_cuts() {
         // Ten 477 × 378 pieces on a 2520 × 1850 sheet, trimmed by 15, a spacing of 5: one strip
-        // two pieces deep, five stacks of two — OpenCutList's plan, 11 cuts (two strips of five
+        // two pieces deep, five stacks of two — OpenCutList's solution, 11 cuts (two strips of five
         // side by side would take 12).
-        let instance = SheetInstance {
+        let instance = Instance {
             stock: vec![SheetStock::format(2520, 1850)],
             spacing: 5,
             margin: 15,
-            stages: Some(3),
-            first_cuts: FirstCuts::Any,
-            skip_first_stage: false,
+            rules: Guillotine { stages: Some(3), first_cuts: FirstCuts::Any, skip_first_stage: false },
             keep: None,
-            items: vec![SheetItem { length: 477, width: 378, copies: 10, rotate: true }],
+            items: vec![RectItem { length: 477, width: 378, copies: 10, rotate: true }],
         };
         let cut = shelves(&instance, 0, &[0; 10]).expect("they fit");
-        assert_eq!(check(&instance, &SheetPlan { sheets: vec![Sheet { stock: 0, cut: cut.clone() }] }), Ok(()));
+        assert_eq!(check(&instance, &Solution { bins: vec![Bin { stock: 0, layout: cut.clone() }] }), Ok(()));
         let cuts = cut.cuts();
         let by_stage = |n: u32| cuts.iter().filter(|c| c.stage == n).count();
         assert_eq!((by_stage(1), by_stage(2), by_stage(3)), (1, 5, 5));

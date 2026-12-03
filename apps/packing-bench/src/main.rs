@@ -1,5 +1,5 @@
-//! Runs the cutting-plan solvers on the literature's instances and tells, set by set, how far
-//! their plans are from the best known ones (docs/model/packing.md#bench):
+//! Runs the cutting and packing solvers on the literature's instances and tells, set by set, how
+//! far their solutions are from the best known ones (docs/model/packing.md#bench):
 //!
 //! ```sh
 //! scripts/packing-data.sh                          # once: the instances, in target/packing-data
@@ -10,14 +10,14 @@
 //! Options: `--data <dir>` (default `target/packing-data`), `--out <file.csv>` (default
 //! `target/packing-bench/results.csv`, one row per instance), `--first <n>` (the first `n`
 //! instances of each set); the bars' searches: `--passes`, `--pattern-nodes`, `--budget`,
-//! `--local-budget`, or any of `LinearSettings`' fields by `--linear name=value`; the sheets'
-//! search: `--sheet-budget`, `--sheet-stall`, `--sheet-stall-at-bound`, `--sheet-svc-passes`,
-//! `--sheet-svc-budget`, `--sheet-last-budget`, or any of `SheetSettings`' fields by
-//! `--sheet name=value`; `--split train|test` runs every other instance of each set, the even
-//! or the odd ones — of the real cut lists, half the projects (`scripts/packing-tune.py` tunes
-//! the settings on the former, tests them on the latter).
+//! `--local-budget`, or any of `LinearSettings`' fields by `--linear name=value`; the guillotine's
+//! search: `--guillotine-budget`, `--guillotine-stall`, `--guillotine-stall-at-bound`,
+//! `--guillotine-svc-passes`, `--guillotine-svc-budget`, `--guillotine-last-budget`, or any of
+//! `GuillotineSettings`' fields by `--guillotine name=value`; `--split train|test` runs every other
+//! instance of each set, the even or the odd ones — of the real cut lists, half the projects
+//! (`scripts/packing-tune.py` tunes the settings on the former, tests them on the latter).
 //!
-//! Each plan is checked; one not valid fails the run. The reference of an instance is its best
+//! Each solution is checked; one not valid fails the run. The reference of an instance is its best
 //! known value where the literature gives one, else the solver's lower bound — the gap then an
 //! upper estimate of the true one. A developer tool (its output in English).
 
@@ -29,9 +29,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use skraft_packing::linear::{self, LinearInstance, LinearItem, LinearSettings, LinearStock};
-use skraft_packing::rectangle::{self, RectangleInstance};
-use skraft_packing::sheet::{self, FirstCuts, SheetInstance, SheetItem, SheetSettings, SheetStock};
+use skraft_packing::Instance;
+use skraft_packing::linear::{Linear, LinearItem, LinearSettings, LinearStock};
+use skraft_packing::sheet::guillotine::{FirstCuts, Guillotine, GuillotineSettings};
+use skraft_packing::sheet::rectangle::{Rectangle, RectangleSettings};
+use skraft_packing::sheet::{RectItem, SheetStock};
 
 /// A set of instances: a folder of PackingSolver's data, or a list of them with their best
 /// known values.
@@ -49,7 +51,7 @@ enum Kind {
         problem: &'static str,
     },
     /// Guillotine sheets, the parts turned or not, in so many stages (`None`: no limit) the
-    /// first one way; `costed`: from every bin type the instance lists, at its cost, the plan's
+    /// first one way; `costed`: from every bin type the instance lists, at its cost, the solution's
     /// cost measured rather than its sheets.
     Sheet {
         rotate: bool,
@@ -120,7 +122,7 @@ const SETS: &[Set] = &[
     },
     // Many copies per kind, three stages, the first stage's cuts either way (A) or across the
     // length (V); the best known values are for homogeneous stacks (PackingSolver's 3HAO and
-    // 3HVO), so a plan may beat them.
+    // 3HVO), so a solution may beat them.
     Set {
         name: "sheet-3h-cintra",
         kind: Kind::Sheet { rotate: false, stages: Some(3), first: FirstCuts::Any, costed: false },
@@ -178,7 +180,7 @@ struct Options {
     /// `None`: all.
     split: Option<usize>,
     linear: LinearSettings,
-    sheet: SheetSettings,
+    guillotine: GuillotineSettings,
     /// Where the real cut lists' workshop figures go, next to `--out`.
     workshop: PathBuf,
 }
@@ -215,8 +217,8 @@ fn set_linear(settings: &mut LinearSettings, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Sets a sheet setting by its field's name, as `--sheet name=value` gives it.
-fn set_sheet(settings: &mut SheetSettings, text: &str) -> Result<(), String> {
+/// Sets a guillotine setting by its field's name, as `--guillotine name=value` gives it.
+fn set_guillotine(settings: &mut GuillotineSettings, text: &str) -> Result<(), String> {
     let (name, value) = assignment(text)?;
     let s = settings;
     match name {
@@ -240,7 +242,7 @@ fn set_sheet(settings: &mut SheetSettings, text: &str) -> Result<(), String> {
         "last_draws" => s.last_draws = num(value)?,
         "last_draw_budget" => s.last_draw_budget = num(value)?,
         "polish_tolerance" => s.polish_tolerance = num(value)?,
-        _ => return Err(format!("{name}: no such sheet setting")),
+        _ => return Err(format!("{name}: no such guillotine setting")),
     }
     Ok(())
 }
@@ -276,7 +278,7 @@ fn main() -> ExitCode {
         first: usize::MAX,
         split: None,
         linear: LinearSettings::default(),
-        sheet: SheetSettings::default(),
+        guillotine: GuillotineSettings::default(),
         workshop: PathBuf::new(),
     };
     let mut args = std::env::args().skip(1);
@@ -301,8 +303,8 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             }
-            "--sheet" => {
-                if let Err(error) = set_sheet(&mut options.sheet, &args.next().unwrap_or_default()) {
+            "--guillotine" => {
+                if let Err(error) = set_guillotine(&mut options.guillotine, &args.next().unwrap_or_default()) {
                     eprintln!("{error}");
                     return ExitCode::FAILURE;
                 }
@@ -311,16 +313,16 @@ fn main() -> ExitCode {
             "--pattern-nodes" => options.linear.pattern_nodes = number(args.next()),
             "--budget" => options.linear.budget = number(args.next()),
             "--local-budget" => options.linear.local_budget = number(args.next()),
-            "--sheet-budget" => options.sheet.budget = number(args.next()),
-            "--sheet-stall" => options.sheet.stall = number(args.next()),
-            "--sheet-stall-at-bound" => options.sheet.stall_at_bound = number(args.next()),
-            "--sheet-svc-passes" => options.sheet.svc_passes = number(args.next()),
-            "--sheet-svc-budget" => options.sheet.svc_budget = number(args.next()),
-            "--sheet-last-budget" => options.sheet.last_budget = number(args.next()),
+            "--guillotine-budget" => options.guillotine.budget = number(args.next()),
+            "--guillotine-stall" => options.guillotine.stall = number(args.next()),
+            "--guillotine-stall-at-bound" => options.guillotine.stall_at_bound = number(args.next()),
+            "--guillotine-svc-passes" => options.guillotine.svc_passes = number(args.next()),
+            "--guillotine-svc-budget" => options.guillotine.svc_budget = number(args.next()),
+            "--guillotine-last-budget" => options.guillotine.last_budget = number(args.next()),
             "-h" | "--help" => {
                 eprintln!(
-                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] [--split train|test] [--linear name=value]… [--sheet name=value]… \
-                     [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--sheet-budget <n>] [--sheet-stall <n>] [--sheet-stall-at-bound <n>] [--sheet-svc-passes <n>] [--sheet-svc-budget <n>] [--sheet-last-budget <n>] [set…]"
+                    "usage: skraft-packing-bench [--data <dir>] [--out <file.csv>] [--first <n>] [--split train|test] [--linear name=value]… [--guillotine name=value]… \
+                     [--passes <n>] [--pattern-nodes <n>] [--budget <nodes>] [--local-budget <n>] [--guillotine-budget <n>] [--guillotine-stall <n>] [--guillotine-stall-at-bound <n>] [--guillotine-svc-passes <n>] [--guillotine-svc-budget <n>] [--guillotine-last-budget <n>] [set…]"
                 );
                 eprintln!("sets: {}", SETS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
                 return ExitCode::SUCCESS;
@@ -388,7 +390,7 @@ fn print_summary(name: &str, runs: &[Run]) {
     let (one, more) = (count(&|g| g == 1), count(&|g| g >= 2));
     let extra: u64 = runs.iter().map(gap).sum();
     let total: u64 = runs.iter().map(Run::reference).sum();
-    // How many references the bound reaches: those plans are proven optimal.
+    // How many references the bound reaches: those solutions are proven optimal.
     let proven = runs.iter().filter(|r| r.bound >= r.reference()).count();
     let mean = runs.iter().map(|r| r.millis).sum::<f64>() / n.max(1) as f64;
     let max = runs.iter().map(|r| r.millis).fold(0.0, f64::max);
@@ -439,7 +441,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
         let bin = bins.first().ok_or_else(|| format!("{instance}: no bin"))?;
         let run = match set.kind {
             Kind::Linear => {
-                let inst = LinearInstance {
+                let inst = Instance {
                     stock: vec![LinearStock::format(field(bin, "X", &instance)?)],
                     spacing: 0,
                     margin: 0,
@@ -448,16 +450,24 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                         .iter()
                         .map(|row| Ok(LinearItem { length: field(row, "X", &instance)?, copies: copies(row) }))
                         .collect::<Result<_, String>>()?,
+                    rules: Linear,
                 };
                 let start = Instant::now();
-                let plan = linear::solve_with(&inst, &options.linear).map_err(|e| format!("{instance}: {e:?}"))?;
+                let solution = skraft_packing::solve_with(&inst, &options.linear).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
-                linear::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
-                Run { instance, best_known, bound: linear::lower_bound(&inst), ours: plan.bars.len() as u64, millis, costed: false }
+                skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
+                Run {
+                    instance,
+                    best_known,
+                    bound: skraft_packing::lower_bound(&inst),
+                    ours: solution.bins.len() as u64,
+                    millis,
+                    costed: false,
+                }
             }
             Kind::Ocl { .. } => unreachable!("run by ocl::run"),
             Kind::Rectangle { rotate } => {
-                let inst = RectangleInstance {
+                let inst = Instance {
                     stock: vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)],
                     spacing: 0,
                     margin: 0,
@@ -465,7 +475,7 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                     items: items
                         .iter()
                         .map(|row| {
-                            Ok(SheetItem {
+                            Ok(RectItem {
                                 length: field(row, "WIDTH", &instance)?,
                                 width: field(row, "HEIGHT", &instance)?,
                                 copies: copies(row),
@@ -473,12 +483,21 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                             })
                         })
                         .collect::<Result<_, String>>()?,
+                    rules: Rectangle,
                 };
                 let start = Instant::now();
-                let plan = rectangle::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
+                let solution = skraft_packing::solve_with(&inst, &RectangleSettings { guillotine: options.guillotine })
+                    .map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
-                rectangle::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
-                Run { instance, best_known, bound: rectangle::lower_bound(&inst), ours: plan.sheets.len() as u64, millis, costed: false }
+                skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
+                Run {
+                    instance,
+                    best_known,
+                    bound: skraft_packing::lower_bound(&inst),
+                    ours: solution.bins.len() as u64,
+                    millis,
+                    costed: false,
+                }
             }
             Kind::Sheet { rotate, stages, first, costed } => {
                 let stock = if costed {
@@ -493,19 +512,17 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                 } else {
                     vec![SheetStock::format(field(bin, "WIDTH", &instance)?, field(bin, "HEIGHT", &instance)?)]
                 };
-                let inst = SheetInstance {
+                let inst = Instance {
                     stock,
                     spacing: 0,
                     margin: 0,
-                    stages,
-                    first_cuts: first,
                     // The best known values count a first stage without a cut.
-                    skip_first_stage: true,
+                    rules: Guillotine { stages, first_cuts: first, skip_first_stage: true },
                     keep: None,
                     items: items
                         .iter()
                         .map(|row| {
-                            Ok(SheetItem {
+                            Ok(RectItem {
                                 length: field(row, "WIDTH", &instance)?,
                                 width: field(row, "HEIGHT", &instance)?,
                                 copies: copies(row),
@@ -515,18 +532,32 @@ fn run_set(data: &Path, set: &Set, options: &Options) -> Result<Vec<Run>, String
                         .collect::<Result<_, String>>()?,
                 };
                 let start = Instant::now();
-                let plan = sheet::solve_with(&inst, &options.sheet).map_err(|e| format!("{instance}: {e:?}"))?;
+                let solution = skraft_packing::solve_with(&inst, &options.guillotine).map_err(|e| format!("{instance}: {e:?}"))?;
                 let millis = start.elapsed().as_secs_f64() * 1e3;
-                sheet::check(&inst, &plan).map_err(|e| format!("{instance}: plan not valid, {e:?}"))?;
+                skraft_packing::check(&inst, &solution).map_err(|e| format!("{instance}: solution not valid, {e:?}"))?;
                 if costed {
-                    Run { instance, best_known, bound: sheet::cost_bound(&inst) as u64, ours: inst.cost(&plan) as u64, millis, costed }
+                    Run {
+                        instance,
+                        best_known,
+                        bound: skraft_packing::cost_bound(&inst) as u64,
+                        ours: inst.cost(&solution) as u64,
+                        millis,
+                        costed,
+                    }
                 } else {
-                    Run { instance, best_known, bound: sheet::lower_bound(&inst), ours: plan.sheets.len() as u64, millis, costed }
+                    Run {
+                        instance,
+                        best_known,
+                        bound: skraft_packing::lower_bound(&inst),
+                        ours: solution.bins.len() as u64,
+                        millis,
+                        costed,
+                    }
                 }
             }
         };
         if run.ours < run.bound || run.best_known.is_some_and(|best| run.bound > best) {
-            return Err(format!("{}: a plan or a best known value below the bound", run.instance));
+            return Err(format!("{}: a solution or a best known value below the bound", run.instance));
         }
         runs.push(run);
     }

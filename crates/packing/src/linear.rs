@@ -11,24 +11,41 @@ mod stock;
 mod svc;
 mod triplets;
 
-use crate::{Cost, Length, PackingError};
+use crate::{Cost, Instance, Length, PackingError, Problem, Solution, Stock};
 use group::Bars;
 use stock::Stocks;
 
-/// Pieces to cut from bars taken from the stock.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinearInstance {
-    /// The bars that may be cut: formats and offcuts.
-    pub stock: Vec<LinearStock>,
-    /// The least length between two pieces: the width of the saw's cut.
-    pub spacing: Length,
-    /// The least length between an end of a bar and its pieces: what a saw trims off, its cut
-    /// included.
-    pub margin: Length,
-    /// The shortest offcut worth keeping: at equal cost, the plan whose kept offcuts are
-    /// longest is preferred (decision 0002).
-    pub keep: Option<Length>,
-    pub items: Vec<LinearItem>,
+/// Pieces cut from bars: no rules of its own. The spacing is the saw's kerf, the margin what it
+/// trims off each end, the offcut kept the shortest worth keeping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Linear;
+
+impl Problem for Linear {
+    type Stock = LinearStock;
+    type Item = LinearItem;
+    type Keep = Length;
+    type Layout = Vec<Piece>;
+    type Settings = LinearSettings;
+
+    fn validate(instance: &Instance<Linear>) -> Result<(), PackingError> {
+        validate(instance)
+    }
+
+    fn solve_with(instance: &Instance<Linear>, settings: &LinearSettings) -> Result<Solution<Linear>, PackingError> {
+        solve_with(instance, settings)
+    }
+
+    fn check(instance: &Instance<Linear>, solution: &Solution<Linear>) -> Result<(), PackingError> {
+        check(instance, solution)
+    }
+
+    fn lower_bound(instance: &Instance<Linear>) -> u64 {
+        lower_bound(instance)
+    }
+
+    fn cost_bound(instance: &Instance<Linear>) -> Cost {
+        cost_bound(instance)
+    }
 }
 
 /// A bar on the shelves.
@@ -39,7 +56,7 @@ pub struct LinearStock {
     pub copies: Option<u32>,
     /// What one costs; `None`: its length for a format, nothing for an offcut.
     pub cost: Option<Cost>,
-    /// An offcut kept from an earlier plan rather than a format bought.
+    /// An offcut kept from an earlier solution rather than a format bought.
     pub offcut: bool,
 }
 
@@ -55,24 +72,17 @@ impl LinearStock {
     }
 }
 
+impl Stock for LinearStock {
+    fn cost(&self) -> Cost {
+        LinearStock::cost(self)
+    }
+}
+
 /// A length wanted, `copies` times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinearItem {
     pub length: Length,
     pub copies: u32,
-}
-
-/// The bars used, each with its pieces.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LinearPlan {
-    pub bars: Vec<Bar>,
-}
-
-/// A bar cut: which stock, its pieces.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Bar {
-    pub stock: usize,
-    pub pieces: Vec<Piece>,
 }
 
 /// What is left of a bar past its last piece, long enough to keep.
@@ -83,15 +93,16 @@ pub struct Offcut {
     pub length: Length,
 }
 
-/// The offcuts of a plan worth keeping: past each bar's last piece and the cut after it, before
+/// The offcuts of a solution worth keeping: past each bar's last piece and the cut after it, before
 /// its margin, at least `keep` long.
-pub fn kept_offcuts(instance: &LinearInstance, plan: &LinearPlan) -> Vec<Offcut> {
+pub fn kept_offcuts(instance: &Instance<Linear>, solution: &Solution<Linear>) -> Vec<Offcut> {
     let Some(keep) = instance.keep else { return Vec::new() };
-    plan.bars
+    solution
+        .bins
         .iter()
         .enumerate()
         .filter_map(|(b, bar)| {
-            let end = bar.pieces.iter().map(|p| p.offset + instance.items[p.item].length).max()?;
+            let end = bar.layout.iter().map(|p| p.offset + instance.items[p.item].length).max()?;
             let offset = end + instance.spacing;
             let length = instance.stock[bar.stock].length - instance.margin - offset;
             (length >= keep).then_some(Offcut { bar: b, offset, length })
@@ -106,27 +117,27 @@ pub struct Piece {
     pub offset: Length,
 }
 
-impl LinearInstance {
-    /// Checks the instance can be solved: a stock, positive sizes, every item on some bar.
-    pub fn validate(&self) -> Result<(), PackingError> {
-        if self.stock.is_empty() || self.spacing < 0 || self.margin < 0 {
-            return Err(PackingError::InvalidStock);
-        }
-        if self.stock.iter().any(|s| s.length - 2 * self.margin <= 0 || s.cost.is_some_and(|c| c < 0)) {
-            return Err(PackingError::InvalidStock);
-        }
-        let longest = (0..self.stock.len()).map(|t| self.usable(t)).max().unwrap_or(0);
-        for (i, item) in self.items.iter().enumerate() {
-            if item.length <= 0 {
-                return Err(PackingError::InvalidItem(i));
-            }
-            if item.length > longest {
-                return Err(PackingError::ItemTooLarge(i));
-            }
-        }
-        Ok(())
+/// Checks the instance can be solved: a stock, positive sizes, every item on some bar.
+fn validate(instance: &Instance<Linear>) -> Result<(), PackingError> {
+    if instance.stock.is_empty() || instance.spacing < 0 || instance.margin < 0 {
+        return Err(PackingError::InvalidStock);
     }
+    if instance.stock.iter().any(|s| s.length - 2 * instance.margin <= 0 || s.cost.is_some_and(|c| c < 0)) {
+        return Err(PackingError::InvalidStock);
+    }
+    let longest = (0..instance.stock.len()).map(|t| instance.usable(t)).max().unwrap_or(0);
+    for (i, item) in instance.items.iter().enumerate() {
+        if item.length <= 0 {
+            return Err(PackingError::InvalidItem(i));
+        }
+        if item.length > longest {
+            return Err(PackingError::ItemTooLarge(i));
+        }
+    }
+    Ok(())
+}
 
+impl Instance<Linear> {
     /// The length of a bar of stock `t` the pieces may take: between its trims.
     pub fn usable(&self, t: usize) -> Length {
         self.stock[t].length - 2 * self.margin
@@ -136,16 +147,11 @@ impl LinearInstance {
     pub fn number_of_pieces(&self) -> u64 {
         self.items.iter().map(|item| u64::from(item.copies)).sum()
     }
-
-    /// What a plan costs.
-    pub fn cost(&self, plan: &LinearPlan) -> Cost {
-        plan.bars.iter().map(|bar| self.stock[bar.stock].cost()).sum()
-    }
 }
 
-/// The fewest bars any plan needs: the better of the continuous bound (L1) and Martello and
+/// The fewest bars any solution needs: the better of the continuous bound (L1) and Martello and
 /// Toth's L2, which counts the pieces too long to share a bar — on the longest stock.
-pub fn lower_bound(instance: &LinearInstance) -> u64 {
+pub(crate) fn lower_bound(instance: &Instance<Linear>) -> u64 {
     let capacity = (0..instance.stock.len()).map(|t| instance.usable(t)).max().unwrap_or(0) + instance.spacing;
     // Effective lengths with their copies, longest first.
     let mut sizes: Vec<(Length, u64)> =
@@ -179,9 +185,9 @@ pub fn lower_bound(instance: &LinearInstance) -> u64 {
     best
 }
 
-/// The least any plan costs: with one format alone, its cost times the fewest bars; else the
+/// The least any solution costs: with one format alone, its cost times the fewest bars; else the
 /// cheapest stock per length first, pieces split at will.
-pub fn cost_bound(instance: &LinearInstance) -> Cost {
+pub(crate) fn cost_bound(instance: &Instance<Linear>) -> Cost {
     if let [only] = instance.stock.as_slice()
         && only.copies.is_none()
     {
@@ -208,12 +214,12 @@ pub enum Fit {
 /// Places the pieces longest first, each on a bar chosen by `fit`, a new bar when none has room
 /// — cut from the cheapest stock per length that holds it —; then each bar moved to the cheapest
 /// stock that still holds its pieces.
-pub fn fit_decreasing(instance: &LinearInstance, fit: Fit) -> Result<LinearPlan, PackingError> {
+pub fn fit_decreasing(instance: &Instance<Linear>, fit: Fit) -> Result<Solution<Linear>, PackingError> {
     instance.validate()?;
     let groups = group::groups(instance);
     let stocks = Stocks::new(instance);
     let bars = fit_groups(&groups, &stocks, fit)?;
-    Ok(group::to_plan(instance, &groups, &bars))
+    Ok(group::to_solution(instance, &groups, &bars))
 }
 
 fn fit_groups(groups: &[group::Group], stocks: &Stocks, fit: Fit) -> Result<Bars, PackingError> {
@@ -249,10 +255,10 @@ fn fit_groups(groups: &[group::Group], stocks: &Stocks, fit: Fit) -> Result<Bars
 }
 
 /// How long the bars' searches go on. Their work is counted, not timed: no clock, and a run
-/// gives the same plan every time.
+/// gives the same solution every time.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LinearSettings {
-    /// Passes of the value correction, each a whole plan.
+    /// Passes of the value correction, each a whole solution.
     pub passes: u32,
     /// Nodes the search for one pattern may visit before it keeps the best found.
     pub pattern_nodes: u32,
@@ -264,7 +270,7 @@ pub struct LinearSettings {
 
     // How the searches search: each tuned on the bench (docs/model/packing.md#bench).
     /// The value correction's power (`power.rs`): swept from 1 to `power_top` over the first
-    /// `power_sweep` passes, then drawn within `power_jitter` around the best plan's.
+    /// `power_sweep` passes, then drawn within `power_jitter` around the best solution's.
     pub power_sweep: u32,
     pub power_top: f64,
     pub power_jitter: f64,
@@ -298,14 +304,15 @@ impl Default for LinearSettings {
     }
 }
 
-/// The cheapest plan of the solvers: first fit and best fit decreasing, then, while above the
-/// cost bound, the sequential value correction and exchanges emptying bars.
-pub fn solve(instance: &LinearInstance) -> Result<LinearPlan, PackingError> {
+/// `solve_with` with the default settings.
+#[cfg(test)]
+pub(crate) fn solve(instance: &Instance<Linear>) -> Result<Solution<Linear>, PackingError> {
     solve_with(instance, &LinearSettings::default())
 }
 
-/// `solve` with its settings.
-pub fn solve_with(instance: &LinearInstance, settings: &LinearSettings) -> Result<LinearPlan, PackingError> {
+/// The cheapest solution of the solvers: first fit and best fit decreasing, then, while above the
+/// cost bound, the sequential value correction and exchanges emptying bars.
+pub(crate) fn solve_with(instance: &Instance<Linear>, settings: &LinearSettings) -> Result<Solution<Linear>, PackingError> {
     instance.validate()?;
     let groups = group::groups(instance);
     let stocks = Stocks::new(instance);
@@ -315,9 +322,9 @@ pub fn solve_with(instance: &LinearInstance, settings: &LinearSettings) -> Resul
     let mut bars = if stocks.better(&best, &first, &lengths) { best } else { first };
     let bound = cost_bound(instance);
     if !stocks.done_at(&bars, bound) {
-        // No plan is better: as few bars as can be, and nothing left of them to keep.
+        // No solution is better: as few bars as can be, and nothing left of them to keep.
         if let Some(perfect) = triplets::perfect(&groups, &stocks, settings.triplet_budget, settings.triplet_nodes, settings.seed) {
-            return Ok(group::to_plan(instance, &groups, &perfect));
+            return Ok(group::to_solution(instance, &groups, &perfect));
         }
         if let Some(better) = svc::sequential_value_correction(&groups, &stocks, settings, bound, &bars).0 {
             bars = better;
@@ -329,20 +336,20 @@ pub fn solve_with(instance: &LinearInstance, settings: &LinearSettings) -> Resul
             local::concentrate(&mut bars, &lengths, &stocks, settings.local_budget);
         }
     }
-    Ok(group::to_plan(instance, &groups, &bars))
+    Ok(group::to_solution(instance, &groups, &bars))
 }
 
-/// Checks `plan` cuts exactly the instance's pieces from its bars: each bar from a stock with a
+/// Checks `solution` cuts exactly the instance's pieces from its bars: each bar from a stock with a
 /// copy left, its pieces between its trims, the spacing between them.
-pub fn check(instance: &LinearInstance, plan: &LinearPlan) -> Result<(), PackingError> {
+pub(crate) fn check(instance: &Instance<Linear>, solution: &Solution<Linear>) -> Result<(), PackingError> {
     instance.validate()?;
     let mut placed = vec![0u64; instance.items.len()];
     let mut used = vec![0u64; instance.stock.len()];
-    for (b, bar) in plan.bars.iter().enumerate() {
+    for (b, bar) in solution.bins.iter().enumerate() {
         let stock = instance.stock.get(bar.stock).ok_or(PackingError::UnknownStock(bar.stock))?;
         used[bar.stock] += 1;
-        let mut pieces: Vec<(Length, Length, usize)> = Vec::with_capacity(bar.pieces.len());
-        for piece in &bar.pieces {
+        let mut pieces: Vec<(Length, Length, usize)> = Vec::with_capacity(bar.layout.len());
+        for piece in &bar.layout {
             let item = instance.items.get(piece.item).ok_or(PackingError::UnknownItem(piece.item))?;
             if piece.offset < instance.margin || piece.offset + item.length > stock.length - instance.margin {
                 return Err(PackingError::OutOfStock { bin: b, item: piece.item });
@@ -371,14 +378,16 @@ pub fn check(instance: &LinearInstance, plan: &LinearPlan) -> Result<(), Packing
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Bin;
 
-    fn instance(bar: Length, spacing: Length, items: &[(Length, u32)]) -> LinearInstance {
-        LinearInstance {
+    fn instance(bar: Length, spacing: Length, items: &[(Length, u32)]) -> Instance<Linear> {
+        Instance {
             stock: vec![LinearStock::format(bar)],
             spacing,
             margin: 0,
             keep: None,
             items: items.iter().map(|&(length, copies)| LinearItem { length, copies }).collect(),
+            rules: Linear,
         }
     }
 
@@ -387,33 +396,33 @@ mod tests {
         LinearSettings { passes: 20, pattern_nodes: 2_000, budget: 200_000, local_budget: 200_000, seed: 1, ..LinearSettings::default() }
     }
 
-    fn offsets(bar: &Bar) -> Vec<Length> {
-        bar.pieces.iter().map(|p| p.offset).collect()
+    fn offsets(bar: &Bin<Linear>) -> Vec<Length> {
+        bar.layout.iter().map(|p| p.offset).collect()
     }
 
     #[test]
     fn margin_takes_both_ends() {
         // 100 − 2 × 5 = 90 = 3 × 30: one bar, the first piece after the margin.
-        let inst = LinearInstance { margin: 5, ..instance(100, 0, &[(30, 3)]) };
-        let plan = solve(&inst).unwrap();
-        assert_eq!(plan.bars.len(), 1);
-        assert_eq!(offsets(&plan.bars[0]).into_iter().min(), Some(5));
-        check(&inst, &plan).unwrap();
-        let on_the_margin = LinearPlan { bars: vec![Bar { stock: 0, pieces: vec![Piece { item: 0, offset: 0 }] }] };
+        let inst = Instance { margin: 5, ..instance(100, 0, &[(30, 3)]) };
+        let solution = solve(&inst).unwrap();
+        assert_eq!(solution.bins.len(), 1);
+        assert_eq!(offsets(&solution.bins[0]).into_iter().min(), Some(5));
+        check(&inst, &solution).unwrap();
+        let on_the_margin = Solution { bins: vec![Bin { stock: 0, layout: vec![Piece { item: 0, offset: 0 }] }] };
         assert_eq!(
-            check(&LinearInstance { margin: 5, ..instance(100, 0, &[(30, 1)]) }, &on_the_margin),
+            check(&Instance { margin: 5, ..instance(100, 0, &[(30, 1)]) }, &on_the_margin),
             Err(PackingError::OutOfStock { bin: 0, item: 0 })
         );
-        assert_eq!(solve(&LinearInstance { margin: 5, ..instance(100, 0, &[(95, 1)]) }), Err(PackingError::ItemTooLarge(0)));
+        assert_eq!(solve(&Instance { margin: 5, ..instance(100, 0, &[(95, 1)]) }), Err(PackingError::ItemTooLarge(0)));
     }
 
     #[test]
     fn exact_fill_needs_no_spacing_after_the_last_piece() {
         // 3 × 30 + 2 spacings of 5 = 100.
         let inst = instance(100, 5, &[(30, 3)]);
-        let plan = solve(&inst).unwrap();
-        assert_eq!(plan.bars.len(), 1);
-        check(&inst, &plan).unwrap();
+        let solution = solve(&inst).unwrap();
+        assert_eq!(solution.bins.len(), 1);
+        check(&inst, &solution).unwrap();
         assert_eq!(lower_bound(&inst), 1);
     }
 
@@ -421,9 +430,9 @@ mod tests {
     fn spacing_pushes_a_piece_to_the_next_bar() {
         // 3 × 32 + 2 × 3 = 102 > 100.
         let inst = instance(100, 3, &[(32, 3)]);
-        let plan = solve(&inst).unwrap();
-        assert_eq!(plan.bars.len(), 2);
-        check(&inst, &plan).unwrap();
+        let solution = solve(&inst).unwrap();
+        assert_eq!(solution.bins.len(), 2);
+        check(&inst, &solution).unwrap();
         assert_eq!(lower_bound(&inst), 2);
     }
 
@@ -432,7 +441,7 @@ mod tests {
         // Six pieces of 51 on bars of 100: L1 says 4, each needs its own bar.
         let inst = instance(100, 0, &[(51, 6)]);
         assert_eq!(lower_bound(&inst), 6);
-        assert_eq!(solve(&inst).unwrap().bars.len(), 6);
+        assert_eq!(solve(&inst).unwrap().bins.len(), 6);
     }
 
     #[test]
@@ -443,7 +452,7 @@ mod tests {
     #[test]
     fn the_checker_refuses_overlaps_and_wrong_counts() {
         let inst = instance(100, 2, &[(40, 2)]);
-        let bar = |pieces: Vec<Piece>| LinearPlan { bars: vec![Bar { stock: 0, pieces }] };
+        let bar = |pieces: Vec<Piece>| Solution { bins: vec![Bin { stock: 0, layout: pieces }] };
         let touching = bar(vec![Piece { item: 0, offset: 0 }, Piece { item: 0, offset: 41 }]);
         assert_eq!(check(&inst, &touching), Err(PackingError::NotSeparable { bin: 0 }));
         let missing = bar(vec![Piece { item: 0, offset: 0 }]);
@@ -455,48 +464,48 @@ mod tests {
         // Two offcuts of 60, free, then bars of 200: the piece of 160 takes a bar, the two
         // pieces of 50 the offcuts.
         let offcut = LinearStock { length: 60, copies: Some(2), cost: None, offcut: true };
-        let inst = LinearInstance { stock: vec![LinearStock::format(200), offcut], ..instance(200, 0, &[(50, 2), (160, 1)]) };
-        let plan = solve(&inst).unwrap();
-        check(&inst, &plan).unwrap();
-        assert_eq!(inst.cost(&plan), 200);
-        assert_eq!(plan.bars.iter().filter(|b| b.stock == 1).count(), 2);
+        let inst = Instance { stock: vec![LinearStock::format(200), offcut], ..instance(200, 0, &[(50, 2), (160, 1)]) };
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(inst.cost(&solution), 200);
+        assert_eq!(solution.bins.iter().filter(|b| b.stock == 1).count(), 2);
     }
 
     #[test]
     fn the_cheaper_mix_of_formats_wins() {
         // Pieces of 90 and 40: one bar of 200 costs 200, a bar of 100 and one of 50 cost 150.
         let formats = vec![LinearStock::format(200), LinearStock::format(100), LinearStock::format(50)];
-        let inst = LinearInstance { stock: formats, ..instance(200, 0, &[(90, 1), (40, 1)]) };
-        let plan = solve(&inst).unwrap();
-        check(&inst, &plan).unwrap();
-        assert_eq!(inst.cost(&plan), 150);
+        let inst = Instance { stock: formats, ..instance(200, 0, &[(90, 1), (40, 1)]) };
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(inst.cost(&solution), 150);
         // At a price, the long bar is cheaper.
         let mut priced = inst.clone();
         priced.stock[0].cost = Some(100);
-        let plan = solve(&priced).unwrap();
-        assert_eq!(priced.cost(&plan), 100);
+        let solution = solve(&priced).unwrap();
+        assert_eq!(priced.cost(&solution), 100);
     }
 
     #[test]
     fn offcuts_worth_keeping_gather() {
         // Pieces of 60, 30 and 30 on bars of 100: two bars either way. Kept from 50 on, the
-        // plan leaves one offcut of 70 rather than two of 40.
-        let inst = LinearInstance { keep: Some(50), ..instance(100, 0, &[(60, 1), (30, 2)]) };
-        let plan = solve(&inst).unwrap();
-        check(&inst, &plan).unwrap();
-        assert_eq!(plan.bars.len(), 2);
-        let kept = kept_offcuts(&inst, &plan);
+        // solution leaves one offcut of 70 rather than two of 40.
+        let inst = Instance { keep: Some(50), ..instance(100, 0, &[(60, 1), (30, 2)]) };
+        let solution = solve(&inst).unwrap();
+        check(&inst, &solution).unwrap();
+        assert_eq!(solution.bins.len(), 2);
+        let kept = kept_offcuts(&inst, &solution);
         assert_eq!(kept.iter().map(|o| o.length).collect::<Vec<_>>(), vec![70]);
-        assert_eq!(kept_offcuts(&LinearInstance { keep: None, ..inst }, &plan), Vec::new());
+        assert_eq!(kept_offcuts(&Instance { keep: None, ..inst }, &solution), Vec::new());
     }
 
     #[test]
     fn copies_are_counted() {
         // Only two bars of 100 for three pieces of 60.
         let short = LinearStock { copies: Some(2), ..LinearStock::format(100) };
-        let inst = LinearInstance { stock: vec![short], ..instance(100, 0, &[(60, 3)]) };
+        let inst = Instance { stock: vec![short], ..instance(100, 0, &[(60, 3)]) };
         assert_eq!(solve(&inst), Err(PackingError::NotEnoughStock));
-        let three = LinearPlan { bars: vec![Bar { stock: 0, pieces: vec![Piece { item: 0, offset: 0 }] }; 3] };
+        let three = Solution { bins: vec![Bin { stock: 0, layout: vec![Piece { item: 0, offset: 0 }] }; 3] };
         assert_eq!(check(&inst, &three), Err(PackingError::StockExceeded(0)));
     }
 
@@ -505,7 +514,7 @@ mod tests {
         for keep in [None, Some(0)] {
             let mut inst = instance(1000, 4, &[]);
             inst.keep = keep;
-            assert!(solve(&inst).unwrap().bars.is_empty());
+            assert!(solve(&inst).unwrap().bins.is_empty());
         }
     }
 
@@ -523,15 +532,15 @@ mod tests {
         let mut inst = instance(bar, spacing, &items);
         for keep in [None, Some(0)] {
             inst.keep = keep;
-            let plan = solve(&inst).unwrap();
-            check(&inst, &plan).unwrap();
-            assert_eq!(plan.bars.len() as u64, lower_bound(&inst));
-            assert_eq!(plan.bars.len(), bars);
+            let solution = solve(&inst).unwrap();
+            check(&inst, &solution).unwrap();
+            assert_eq!(solution.bins.len() as u64, lower_bound(&inst));
+            assert_eq!(solution.bins.len(), bars);
         }
     }
 
     #[test]
-    fn random_instances_give_valid_plans_above_the_bound() {
+    fn random_instances_give_valid_solutions_above_the_bound() {
         let mut rng = crate::rng::Rng(7);
         for _ in 0..200 {
             let bar = rng.range(50, 1000);
@@ -539,15 +548,15 @@ mod tests {
             let margin = rng.range(0, bar / 10);
             let usable = bar - 2 * margin;
             let items: Vec<(Length, u32)> = (0..rng.range(1, 30)).map(|_| (rng.range(1, usable), rng.range(1, 5) as u32)).collect();
-            let inst = LinearInstance { margin, ..instance(bar, spacing, &items) };
-            let plan = solve_with(&inst, &quick()).unwrap();
-            check(&inst, &plan).unwrap();
-            assert!(plan.bars.len() as u64 >= lower_bound(&inst));
+            let inst = Instance { margin, ..instance(bar, spacing, &items) };
+            let solution = solve_with(&inst, &quick()).unwrap();
+            check(&inst, &solution).unwrap();
+            assert!(solution.bins.len() as u64 >= lower_bound(&inst));
         }
     }
 
     #[test]
-    fn random_stocks_give_valid_plans_above_the_cost_bound() {
+    fn random_stocks_give_valid_solutions_above_the_cost_bound() {
         let mut rng = crate::rng::Rng(9);
         for _ in 0..200 {
             let longest = rng.range(100, 1000);
@@ -561,12 +570,12 @@ mod tests {
             }
             let items: Vec<(Length, u32)> = (0..rng.range(1, 20)).map(|_| (rng.range(1, longest), rng.range(1, 4) as u32)).collect();
             let keep = (rng.range(0, 1) == 1).then(|| rng.range(1, longest));
-            let inst = LinearInstance { stock, keep, ..instance(longest, rng.range(0, 3), &items) };
-            let plan = solve_with(&inst, &quick()).unwrap();
-            check(&inst, &plan).unwrap();
-            assert!(inst.cost(&plan) >= cost_bound(&inst));
-            for offcut in kept_offcuts(&inst, &plan) {
-                let bar = &plan.bars[offcut.bar];
+            let inst = Instance { stock, keep, ..instance(longest, rng.range(0, 3), &items) };
+            let solution = solve_with(&inst, &quick()).unwrap();
+            check(&inst, &solution).unwrap();
+            assert!(inst.cost(&solution) >= cost_bound(&inst));
+            for offcut in kept_offcuts(&inst, &solution) {
+                let bar = &solution.bins[offcut.bar];
                 assert!(keep.is_some_and(|k| offcut.length >= k));
                 assert_eq!(offcut.offset + offcut.length, inst.stock[bar.stock].length - inst.margin);
             }

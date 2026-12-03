@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches the literature's instances the cutting-plan bench runs on (docs/model/packing.md#bench)
+# Fetches the literature's instances the packing bench runs on (docs/model/packing.md#bench)
 # into target/packing-data, laid out as PackingSolver's data/ folder:
 #
 #   scripts/packing-data.sh

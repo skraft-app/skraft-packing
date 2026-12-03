@@ -1,15 +1,18 @@
-//! Cutting plans: lengths cut from bars (`linear`), parts cut from sheets by guillotine cuts
-//! (`sheet`), parts laid freely on sheets (`rectangle`). Each problem has its instance, its
-//! plan, a lower bound on the number of bars or sheets, a checker and a solver. No document,
-//! no GPU, no clock: the same code runs natively and in a web worker (docs/model/packing.md).
+//! Cutting and packing: lengths cut from bars (`linear`), parts on sheets (`sheet`), cut by guillotine
+//! cuts (`sheet::guillotine`) or laid freely (`sheet::rectangle`). Every problem has the same
+//! instance and solution (`Instance`, `Solution`), generic over the problem (`Problem`), and the
+//! same functions: a solver, a checker, a lower bound on the number of bars or sheets, a cost bound.
+//! No document, no GPU, no clock: the same code runs natively and in a web worker
+//! (docs/model/packing.md).
 //!
 //! Lengths are integers, in whatever unit the caller chooses (a tenth of a millimetre for the
-//! app): the solvers compare and add them, never divide them, so a plan is exact.
+//! app): the solvers compare and add them, never divide them, so a solution is exact.
+
+use std::fmt::Debug;
 
 mod knapsack;
 pub mod linear;
 mod power;
-pub mod rectangle;
 pub mod sheet;
 
 /// A length, in the caller's unit.
@@ -18,7 +21,109 @@ pub type Length = i64;
 /// A price, in the caller's unit: by default a stock's length or area (decision 0002).
 pub type Cost = i64;
 
-/// Why an instance has no plan, or why a plan is not one of its instance.
+/// What a problem type brings to the common instance and solution (decision 0005): its stock, its
+/// items, the offcuts it keeps, what a bin of its solution holds, its solver's settings; the type
+/// itself is its own rules (`Instance::rules`).
+pub trait Problem: Sized + Debug + Clone + PartialEq + Eq {
+    type Stock: Stock;
+    type Item: Debug + Clone + Copy + PartialEq + Eq;
+    /// The smallest offcut worth keeping.
+    type Keep: Debug + Clone + Copy + PartialEq + Eq;
+    /// What a bin of a solution holds: its pieces, its cut tree.
+    type Layout: Debug + Clone + PartialEq + Eq;
+    type Settings: Debug + Clone + Default;
+
+    /// Checks the instance can be solved: a stock, positive sizes, every item in some bin.
+    fn validate(instance: &Instance<Self>) -> Result<(), PackingError>;
+    fn solve_with(instance: &Instance<Self>, settings: &Self::Settings) -> Result<Solution<Self>, PackingError>;
+    fn check(instance: &Instance<Self>, solution: &Solution<Self>) -> Result<(), PackingError>;
+    fn lower_bound(instance: &Instance<Self>) -> u64;
+    fn cost_bound(instance: &Instance<Self>) -> Cost;
+}
+
+/// A bar or a sheet on the shelves.
+pub trait Stock: Debug + Clone + Copy + PartialEq + Eq {
+    /// What one costs.
+    fn cost(&self) -> Cost;
+}
+
+/// Pieces to cut or lay, taken from the stock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instance<P: Problem> {
+    /// The bars or sheets that may be used: formats and offcuts.
+    pub stock: Vec<P::Stock>,
+    /// The least length between two pieces: a saw's kerf, a tool's diameter.
+    pub spacing: Length,
+    /// The least length between an end of a bar, or an edge of a sheet, and its pieces: what a
+    /// saw trims off, its cut included.
+    pub margin: Length,
+    /// The smallest offcut worth keeping: at equal cost, the solution whose kept offcuts are
+    /// largest is preferred (decision 0002). `None` counts the bins alone, as the literature does.
+    pub keep: Option<P::Keep>,
+    pub items: Vec<P::Item>,
+    /// The problem's own rules: the guillotine's stages and first cuts, nothing for the others.
+    pub rules: P,
+}
+
+impl<P: Problem> Instance<P> {
+    /// Checks the instance can be solved: a stock, positive sizes, every item in some bin.
+    pub fn validate(&self) -> Result<(), PackingError> {
+        P::validate(self)
+    }
+
+    /// What a solution costs: its bins' stocks.
+    pub fn cost(&self, solution: &Solution<P>) -> Cost {
+        solution.bins.iter().map(|bin| self.stock[bin.stock].cost()).sum()
+    }
+}
+
+/// The bins used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Solution<P: Problem> {
+    pub bins: Vec<Bin<P>>,
+}
+
+impl<P: Problem> Default for Solution<P> {
+    fn default() -> Self {
+        Solution { bins: Vec::new() }
+    }
+}
+
+/// A bar or a sheet used: which stock, what it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bin<P: Problem> {
+    pub stock: usize,
+    pub layout: P::Layout,
+}
+
+/// The best solution of the problem's solver, with its default settings.
+pub fn solve<P: Problem>(instance: &Instance<P>) -> Result<Solution<P>, PackingError> {
+    P::solve_with(instance, &P::Settings::default())
+}
+
+/// `solve` with its settings.
+pub fn solve_with<P: Problem>(instance: &Instance<P>, settings: &P::Settings) -> Result<Solution<P>, PackingError> {
+    P::solve_with(instance, settings)
+}
+
+/// Checks `solution` is one of `instance`'s: every piece placed as many times as its copies, within
+/// the margins, the spacing kept, the problem's rules followed, no more copies of a stock used
+/// than there are.
+pub fn check<P: Problem>(instance: &Instance<P>, solution: &Solution<P>) -> Result<(), PackingError> {
+    P::check(instance, solution)
+}
+
+/// The fewest bins of one format any solution takes.
+pub fn lower_bound<P: Problem>(instance: &Instance<P>) -> u64 {
+    P::lower_bound(instance)
+}
+
+/// The least any solution costs: the solvers stop when they reach it.
+pub fn cost_bound<P: Problem>(instance: &Instance<P>) -> Cost {
+    P::cost_bound(instance)
+}
+
+/// Why an instance has no solution, or why a solution is not one of its instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackingError {
     /// The stock has no room (a length or a side not positive), or the spacing is negative.
@@ -27,7 +132,7 @@ pub enum PackingError {
     InvalidItem(usize),
     /// The item fits on no bar or sheet, in any orientation allowed.
     ItemTooLarge(usize),
-    /// The plan places the item a number of times other than its copies.
+    /// The solution places the item a number of times other than its copies.
     WrongCount { item: usize, placed: u64, copies: u64 },
     /// A piece out of its bar or sheet, or turned when the item may not be.
     OutOfStock { bin: usize, item: usize },
@@ -42,16 +147,16 @@ pub enum PackingError {
     WrongFirstCuts { bin: usize },
     /// The stock runs out before every piece is placed.
     NotEnoughStock,
-    /// A plan uses more copies of the stock than there are.
+    /// A solution uses more copies of the stock than there are.
     StockExceeded(usize),
-    /// A plan names a stock the instance does not have.
+    /// A solution names a stock the instance does not have.
     UnknownStock(usize),
     /// A piece names an item the instance does not have.
     UnknownItem(usize),
 }
 
 /// A small reproducible generator (xorshift64): the solvers' randomness comes from a seed, so
-/// a run gives the same plan every time.
+/// a run gives the same solution every time.
 pub(crate) mod rng {
     pub(crate) struct Rng(pub u64);
 

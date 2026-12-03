@@ -2,15 +2,15 @@
 //! least filled bars are set free, then each other bar takes some of them in exchange for
 //! fewer, shorter ones of its own — up to two out, up to two in —, as long as it ends fuller.
 //! What is freed shrinks at each exchange; when what is left goes on new bars costing less than
-//! those emptied, the plan is cheaper (docs/model/packing.md#lengths).
+//! those emptied, the solution is cheaper (docs/model/packing.md#lengths).
 
 use super::LinearSettings;
 use super::group::Bars;
 use super::stock::Stocks;
 use crate::{Cost, Length};
 
-/// Empties bars of `bars` while the plan gets cheaper, down to `target` at least, until `budget`
-/// units of work are spent; returns the work spent.
+/// Empties bars of `bars` while the solution gets cheaper, down to `target` at least, until
+/// `budget` units of work are spent; returns the work spent.
 pub(super) fn eliminate(bars: &mut Bars, lengths: &[Length], stocks: &Stocks, target: Cost, settings: &LinearSettings, budget: u64) -> u64 {
     let mut spent = 0u64;
     'outer: while stocks.total(bars) > target && spent < budget {
@@ -139,7 +139,7 @@ fn remove_positions(pieces: &mut Vec<usize>, positions: &[usize]) {
 
 /// Moves and swaps of one piece between two bars while they raise the value of the offcuts
 /// kept: the waste gathers on fewer bars, in longer offcuts. A bar left empty is dropped, the
-/// plan then cheaper. Stops when no move helps or `budget` units of work are spent; returns the
+/// solution then cheaper. Stops when no move helps or `budget` units of work are spent; returns the
 /// work spent.
 pub(super) fn concentrate(bars: &mut Bars, lengths: &[Length], stocks: &Stocks, budget: u64) -> u64 {
     let mut spent = 0u64;
