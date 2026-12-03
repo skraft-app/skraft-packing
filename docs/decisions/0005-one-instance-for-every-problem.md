@@ -1,6 +1,8 @@
 # One instance for every problem, the sheets' problems under `sheet`
 
-- Status: proposed 2026-12-03
+- Status: accepted (2026-12-03: built, the bench's solutions unchanged; the lower bound alone
+  moves up to `sheet`, the cost bound staying the guillotine's, which leans on its search's stock
+  helpers; a trait `Stock` gives every stock its cost); proposed 2026-12-03
 - Design: [Cutting plans, the crate](../model/packing.md#the-crate)
 - Follows [0003](0003-rectangle-guillotine-plans-first.md)
 
